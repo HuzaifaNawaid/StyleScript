@@ -1,0 +1,10 @@
+torch
+torchvision
+numpy
+pandas
+pillow
+opencv-python-headless
+pyyaml
+matplotlib
+pytest
+jiwer
