@@ -44,8 +44,17 @@
 
 ## 2026-12-10 · M1-T1 official label coverage and M1-T3 handoff
 
-**Status:** Official label coverage verified on Colab. DATA-01 sign-off awaits the official 20-pair visual tally and Zaid's review.
+**Status:** Official label coverage and visual spot check verified on Colab. Zaid's DATA-01 review remains pending.
 
 - `official_ascii/words.txt` provided one unique label for each of the 115,320 PNGs, with zero missing labels, ambiguous joins or label IDs without an image. It supplied the 70,756 labels missing from the mirror. All 44,564 shared transcripts and segmentation flags matched `words_new.txt`.
-- The official report and grid are in `MyDrive/StyleScript/outputs/m1-t1-official`. The earlier visual review was on the mirror's sample. Verify the official grid and record the number of matching captions and any exception IDs.
-- **Next:** after review and Huzaifa's go-ahead, M1-T3 joins the official labels, writer-map CSV and relative image paths into the eight-column pre-split master manifest. Preserve original transcriptions, mark 1–10 lowercase ASCII words as eligible, and produce exclusion and count reports.
+- The official report and grid are in `MyDrive/StyleScript/outputs/m1-t1-official`. Huzaifa confirmed all **20/20** official captions matched on visual inspection.
+
+## 2026-12-10 · M1-T3 pre-split master manifest
+
+**Status:** Implemented and locally verified after Huzaifa's go-ahead. Real Colab manifest and rejection counts are pending.
+
+- [Manifest script](../data/build_manifest.py) uses the official labels, verified writer map and existing PNGs. It writes the eight SRS columns with portable paths, the unmodified label and a blank `split`. The script checks that PNGs decode and records unresolved or unreadable entries separately.
+- Target eligibility uses the exact lowercase ASCII and configured length rule. Other decodable rows remain reference-only. The counts report includes target letter and length frequencies and retained segmentation-status counts.
+- Local `.\.venv\Scripts\pytest.exe -q`: **19 passed, 3 skipped**. [Manifest tests](../tests/test_build_manifest.py) cover preservation, eligibility, CSV fields, duplicate IDs, missing inputs and unreadable PNGs.
+- **Huzaifa:** run M1-T3 in Colab using `official_ascii/words.txt` and `outputs/m1-t2/writer_map.csv`. Share the row, eligibility and rejection counts in `manifest_counts.json`. Keep all manifest artifacts in restricted Drive.
+- **Next:** verify real manifest counts and any exclusions, then proceed to M1-T4 writer splits and the test lock after approval.

@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** K0 first-run verification, official-label coverage and the M1-T2 source A join are complete. All 115,320 PNGs have labels and writer IDs. The official 20-pair visual tally and Zaid’s review remain open for DATA-01 sign-off. The next implementation task is M1-T3. See [execution progress](PROGRESS.md).
+- **Execution status:** K0 first-run verification, official-label coverage and the M1-T2 source A join are complete. All 115,320 PNGs have labels and writer IDs. Huzaifa confirmed 20/20 official captions. Zaid’s DATA-01 review remains open. M1-T3 is implemented and awaiting Colab output. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -62,7 +62,7 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 
 ### M1-T3 · Master manifest
 
-- **Files and API:** `data/build_manifest.py`, `tests/test_data.py`, pre-split `master_manifest.csv` and rejection/count reports. Use `build_master_manifest(...)` and `python -m data.build_manifest --root ROOT --config CONFIG --labels FILE --writer-map FILE --out-dir OUT`.
+- **Files and API:** `data/build_manifest.py`, `tests/test_build_manifest.py`, pre-split `master_manifest.csv`, `manifest_rejections.csv` and `manifest_counts.json`. Use `build_master_manifest(...)` and `python -m data.build_manifest --root ROOT --config CONFIG --labels FILE --writer-map FILE --out-dir OUT`.
 - **Agent:** follow the eight-column SRS §6.4 CSV contract, including portable root-relative paths and blank pre-split values. Use an exact full match of 1–10 lowercase ASCII letters. Keep original labels such as `Hello` and `don't` as reference-only rows when otherwise usable. Record missing, unreadable or unmapped items separately. Count target characters and target word lengths.
 - **Huzaifa:** run against the audited inputs in Colab and return file, eligibility and rejection counts.
 - **Checks and exit:** synthetic label, CSV and missing-file cases pass. All retained paths resolve. The original transcription, schema and counts are verified.
@@ -126,3 +126,4 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | DATA-01 evidence and M1-T2 prep | Recorded the 38.64% mirror label coverage and selected the authorized original IAM metadata as the next input to verify. |
 | 2026-12-10 | Official metadata and writer join | Recorded the Colab extraction. Added source A writer coverage and the label-audit check for both documented word layouts. |
 | 2026-12-10 | Official join evidence and M1-T3 handoff | Verified full official label coverage and the 657-writer source A join. Recorded the remaining DATA-01 visual review and reviewer sign-off. |
+| 2026-12-10 | M1-T3 and visual review | Recorded Huzaifa’s 20/20 caption check and implemented the pre-split manifest, exclusion and count outputs. |
