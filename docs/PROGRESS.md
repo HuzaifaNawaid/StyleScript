@@ -31,4 +31,13 @@
 ## 2026-12-10 · M1-T2 source A preparation
 
 - The original IAM 3.0 dataset record lists an `ascii.tar` metadata bundle (7.8 MB). Fetch it through the [authorized IAM 3.0 deposit](https://zenodo.org/records/19003721) and verify the `forms.txt` and `words.txt` member paths. Keep the bundle in restricted Drive storage.
-- Re-audit official transcriptions against the current image archive and record ID coverage and disagreements before replacing the reference label source. Verify the form-to-writer mapping with the extracted `forms.txt` before building the writer map or splitting writers. No writer mapping results have been reported yet.
+- **Colab evidence:** Huzaifa reported extracting both files to `/content/iam/official_ascii`. Re-audit the official transcriptions against the same image archive and record ID coverage and any disagreements before selecting the label source.
+
+## 2026-12-10 · M1-T2 source A writer join
+
+**Status:** Official writer join implemented and locally verified. Real Colab results are pending for both the official label audit and writer coverage.
+
+- [Writer-map script](../data/build_writer_map.py) reads form and writer IDs from official `forms.txt`, preserves writer IDs as strings and joins the form IDs to existing PNG names. It records metadata conflicts and malformed rows, missing forms and duplicate image IDs. It writes the report for every run and publishes `writer_map.csv` only when coverage is complete.
+- [Label audit](../data/audit_iam.py) handles IAM data rows with or without the component-count field. Both word layouts preserve the original transcription and are tested against each other.
+- Local `.\.venv\Scripts\pytest.exe -q`: **16 passed, 3 skipped**. Added synthetic tests for shared writers, leading zeros, missing and conflicting mappings, incomplete rerun behavior and both word layouts.
+- **Huzaifa:** run the official `words.txt` audit against `/content/iam` with `words_new.txt` as comparison and save it under `outputs/m1-t1-official`. Run source A with `--mapping official_ascii/forms.txt --source A` and save it under `outputs/m1-t2`. Share both coverage blocks and the official label comparison. The DATA-01 visual tally and Zaid’s review remain pending.

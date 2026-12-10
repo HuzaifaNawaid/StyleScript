@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** The first K0 Colab run and M1-T1 mirror audit are verified. Fresh-runtime cache reuse still needs evidence. DATA-01 acceptance is open because the mirror labels cover 44,564 of 115,320 PNGs. M1-T2 source A preparation starts with the original IAM ASCII bundle to address both label coverage and writer mapping. See [execution progress](PROGRESS.md).
+- **Execution status:** The first K0 Colab run and M1-T1 mirror audit are verified. Fresh-runtime cache reuse still needs evidence. The original IAM metadata is extracted in Colab. The official-label re-audit and M1-T2 source A join are ready for a real run. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -55,7 +55,7 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 
 ### M1-T2 · Writer mapping
 
-- **Files and API:** `data/build_writer_map.py`, `tests/test_data.py`, `writer_map.csv` with `word,form,writer`, and a restricted coverage report. Use `build_writer_map(...)` and `python -m data.build_writer_map --root ROOT --config CONFIG --mapping FILE --source A --out-dir OUT`. Use source B or C only for the corresponding verified input.
+- **Files and API:** `data/build_writer_map.py`, `tests/test_build_writer_map.py`, `writer_map.csv` with `word,form,writer`, and a restricted `writer_mapping_report.json`. Use `build_writer_map(...)` and `python -m data.build_writer_map --root ROOT --config CONFIG --mapping FILE --source A --out-dir OUT`. This CLI implements source A. A fallback source would require its own verified input and parser.
 - **Agent:** try the sources in order: A (official IAM `ascii/forms.txt`), B (published writer-labelled lists such as FragNet), then C (trusted metadata from another IAM copy after verifying the match). Use any third-party lists as mapping evidence only and keep one image corpus. Report duplicate, missing and conflicting mappings, exclusions, coverage and source.
 - **Huzaifa and team:** supply the mapping file and run the join in Colab. If A–C fail, the team can approve F1. F1 uses form grouping for references, splits and pseudo-writer classifier labels. T01 establishes form disjointness in that mode. IAM writer disjointness remains unverified. Make unseen-writer claims only from the approved volunteer protocol.
 - **Checks and exit:** synthetic join, duplicate, conflict and missing-record tests pass. Every retained record has a verified writer or the approved F1 interpretation is recorded before use.
@@ -124,3 +124,4 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | K0 evidence and M1-T1 | Recorded the first Colab run and observed TXT paths. Added the tested M1-T1 inventory stage. |
 | 2026-12-10 | M1-T1 label audit | Recorded the successful Colab inventory and added full TXT comparison, image-label coverage and the seeded spot-check grid. |
 | 2026-12-10 | DATA-01 evidence and M1-T2 prep | Recorded the 38.64% mirror label coverage and selected the authorized original IAM metadata as the next input to verify. |
+| 2026-12-10 | Official metadata and writer join | Recorded the Colab extraction. Added source A writer coverage and the label-audit check for both documented word layouts. |

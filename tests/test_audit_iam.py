@@ -152,3 +152,27 @@ def test_full_cli_writes_seeded_grid_and_detects_identical_files(tmp_path, capsy
         assert grid.format == "PNG"
         assert grid.size == (1200, 660)
     assert "Spot-check grid saved to" in capsys.readouterr().out
+
+
+def test_label_join_accepts_iam_rows_with_and_without_component_count(tmp_path):
+    (tmp_path / "a01-000u-00-00.png").touch()
+    (tmp_path / "a01-000u-00-01.png").touch()
+    (tmp_path / "official.txt").write_text(
+        "a01-000u-00-00 ok 154 1 408 768 27 51 CD 123\n"
+        "a01-000u-00-01 err 154 507 766 213 48 NN New  York\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "mirror.txt").write_text(
+        "a01-000u-00-00 ok 154 408 768 27 51 CD 123\n"
+        "a01-000u-00-01 err 154 507 766 213 48 NN New  York\n",
+        encoding="utf-8",
+    )
+
+    audit = audit_dataset(
+        tmp_path, {"seed": 42}, labels=tmp_path / "official.txt", compare_labels=tmp_path / "mirror.txt"
+    )["label_audit"]
+
+    assert audit["source"]["rows_with_component_count"] == 1
+    assert audit["source"]["malformed_row_count"] == 0
+    assert audit["comparison"]["different_text_count"] == 0
+    assert {pair["text"] for pair in audit["spot_check"]} == {"123", "New  York"}

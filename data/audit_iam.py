@@ -17,7 +17,8 @@ from yaml import YAMLError
 from .loader import load_config
 
 
-IAM_WORD_ID = re.compile(r"(?P<form>[a-z][0-9]{2}-[0-9]{3}[a-z]*)-[0-9]{2}-[0-9]{2}")
+IAM_FORM_ID = re.compile(r"[a-z][0-9]{2}-[0-9]{3}[a-z]*")
+IAM_WORD_ID = re.compile(rf"(?P<form>{IAM_FORM_ID.pattern})-[0-9]{{2}}-[0-9]{{2}}")
 ORIGINAL_WORD_COUNT = 115_320
 ORIGINAL_WRITER_COUNT = 657
 PREVIEW_LINES = 5
@@ -37,6 +38,7 @@ class LabelScan:
     conflicts: set[str]
     malformed_count: int
     malformed_examples: list[dict]
+    component_count_rows: int = 0
 
 
 def scan_labels(path: Path) -> LabelScan:
@@ -46,19 +48,27 @@ def scan_labels(path: Path) -> LabelScan:
             text = line.rstrip("\r\n")
             if not text.strip() or text.lstrip().startswith("#"):
                 continue
-            # The first eight fields are metadata. Keep the transcription as written.
-            fields = text.split(maxsplit=8)
+            # Some IAM rows have a component count before the bounding box.
+            # A numeric eighth field means the grammatical tag is the ninth field.
+            label_offset = 8
+            fields = text.split(maxsplit=label_offset)
+            if len(fields) == 9 and fields[7].removeprefix("-").isdecimal():
+                label_offset = 9
+                fields = text.split(maxsplit=label_offset)
             if (
-                len(fields) != 9
+                len(fields) != label_offset + 1
                 or not IAM_WORD_ID.fullmatch(fields[0])
-                or not all(value.removeprefix("-").isdecimal() for value in fields[2:7])
+                or not all(value.removeprefix("-").isdecimal() for value in fields[2:label_offset - 1])
+                or fields[label_offset - 1].removeprefix("-").isdecimal()
             ):
                 scan.malformed_count += 1
                 if len(scan.malformed_examples) < PREVIEW_LINES:
                     scan.malformed_examples.append({"line": line_number, "text": text[:PREVIEW_CHARS]})
                 continue
             word_id = fields[0]
-            label = WordLabel(fields[1], fields[8])
+            if label_offset == 9:
+                scan.component_count_rows += 1
+            label = WordLabel(fields[1], fields[label_offset])
             if word_id in scan.records:
                 scan.duplicates.add(word_id)
                 if scan.records[word_id] != label:
@@ -77,6 +87,7 @@ def summarize_labels(path: Path, root: Path, scan: LabelScan, digest: str) -> di
         "conflicting_label_id_count": len(scan.conflicts),
         "malformed_row_count": scan.malformed_count,
         "malformed_examples": scan.malformed_examples,
+        "rows_with_component_count": scan.component_count_rows,
         "status_counts": dict(Counter(label.status for label in scan.records.values())),
     }
 
