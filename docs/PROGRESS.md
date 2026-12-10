@@ -20,13 +20,13 @@
 
 ## 2026-12-10 · M1-T1 DATA-01 label coverage and spot check
 
-**Status:** Real mirror audit complete. DATA-01 acceptance remains open because both mirror TXT files cover only 38.64% of PNGs. The spot-check tally and Zaid's review are pending.
+**Status:** The mirror audit found partial label coverage. The later official-label run resolved the coverage gap. The official-grid tally and Zaid's review remain open.
 
 - [Label audit](../data/audit_iam.py) reads the observed eight metadata fields and preserves the remaining transcription. It compares the TXT files by SHA-256 and label content, checks the PNG-to-label join, reports malformed and ambiguous rows, and prepares a seeded 20-pair image grid. The grid preserves the sampled image and shows the original transcription and segmentation status.
 - Local `.\.venv\Scripts\pytest.exe -q`: **12 passed, 3 skipped**. Tests cover differing and identical TXT files, label preservation, missing and ambiguous joins, and deterministic grid export.
 - **Real audit:** 44,564 of 115,320 PNGs have a unique label and 70,756 lack one. There are zero ambiguous joins or label IDs without a PNG. The two TXT files share all 44,564 parsed IDs, transcriptions and segmentation statuses. The nested TXT has one incomplete row, while the top-level TXT has zero malformed rows. Of the matching labels, 38,305 are marked `ok` and 6,259 are marked `err`.
 - **Visual evidence:** all 20 sampled PNGs opened. Huzaifa reported reviewing all 20 pairs. Record the number confirmed to match and any exception IDs before signing off.
-- **Next:** obtain the original IAM 3.0 ASCII metadata and verify the transcriptions against the same mirror PNGs. Keep both mirror TXT files as audit evidence. Send the one-page DATA-01 summary to Zaid for review after updating coverage and the spot-check tally.
+- **Resolution:** the official IAM 3.0 label audit below verified coverage against the same mirror PNGs. Keep both mirror TXT files as evidence of the original coverage gap.
 
 ## 2026-12-10 · M1-T2 source A preparation
 
@@ -35,9 +35,17 @@
 
 ## 2026-12-10 · M1-T2 source A writer join
 
-**Status:** Official writer join implemented and locally verified. Real Colab results are pending for both the official label audit and writer coverage.
+**Status:** Verified on Colab. Source A maps all 115,320 PNGs through 1,539 forms to 657 writer IDs. Zero missing forms, excluded PNGs or unresolved mappings. The report marked coverage complete.
 
 - [Writer-map script](../data/build_writer_map.py) reads form and writer IDs from official `forms.txt`, preserves writer IDs as strings and joins the form IDs to existing PNG names. It records metadata conflicts and malformed rows, missing forms and duplicate image IDs. It writes the report for every run and publishes `writer_map.csv` only when coverage is complete.
 - [Label audit](../data/audit_iam.py) handles IAM data rows with or without the component-count field. Both word layouts preserve the original transcription and are tested against each other.
 - Local `.\.venv\Scripts\pytest.exe -q`: **16 passed, 3 skipped**. Added synthetic tests for shared writers, leading zeros, missing and conflicting mappings, incomplete rerun behavior and both word layouts.
-- **Huzaifa:** run the official `words.txt` audit against `/content/iam` with `words_new.txt` as comparison and save it under `outputs/m1-t1-official`. Run source A with `--mapping official_ascii/forms.txt --source A` and save it under `outputs/m1-t2`. Share both coverage blocks and the official label comparison. The DATA-01 visual tally and Zaid’s review remain pending.
+- **Accepted mapping input for M1-T3:** the source A run published `MyDrive/StyleScript/outputs/m1-t2/writer_map.csv`. Retain its `writer_mapping_report.json` alongside it in restricted Drive storage. The join does not require fallback source B, C or F1.
+
+## 2026-12-10 · M1-T1 official label coverage and M1-T3 handoff
+
+**Status:** Official label coverage verified on Colab. DATA-01 sign-off awaits the official 20-pair visual tally and Zaid's review.
+
+- `official_ascii/words.txt` provided one unique label for each of the 115,320 PNGs, with zero missing labels, ambiguous joins or label IDs without an image. It supplied the 70,756 labels missing from the mirror. All 44,564 shared transcripts and segmentation flags matched `words_new.txt`.
+- The official report and grid are in `MyDrive/StyleScript/outputs/m1-t1-official`. The earlier visual review was on the mirror's sample. Verify the official grid and record the number of matching captions and any exception IDs.
+- **Next:** after review and Huzaifa's go-ahead, M1-T3 joins the official labels, writer-map CSV and relative image paths into the eight-column pre-split master manifest. Preserve original transcriptions, mark 1–10 lowercase ASCII words as eligible, and produce exclusion and count reports.

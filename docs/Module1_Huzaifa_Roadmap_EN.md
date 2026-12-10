@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** The first K0 Colab run and M1-T1 mirror audit are verified. Fresh-runtime cache reuse still needs evidence. The original IAM metadata is extracted in Colab. The official-label re-audit and M1-T2 source A join are ready for a real run. See [execution progress](PROGRESS.md).
+- **Execution status:** K0 first-run verification, official-label coverage and the M1-T2 source A join are complete. All 115,320 PNGs have labels and writer IDs. The official 20-pair visual tally and Zaid’s review remain open for DATA-01 sign-off. The next implementation task is M1-T3. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -125,3 +125,4 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | M1-T1 label audit | Recorded the successful Colab inventory and added full TXT comparison, image-label coverage and the seeded spot-check grid. |
 | 2026-12-10 | DATA-01 evidence and M1-T2 prep | Recorded the 38.64% mirror label coverage and selected the authorized original IAM metadata as the next input to verify. |
 | 2026-12-10 | Official metadata and writer join | Recorded the Colab extraction. Added source A writer coverage and the label-audit check for both documented word layouts. |
+| 2026-12-10 | Official join evidence and M1-T3 handoff | Verified full official label coverage and the 657-writer source A join. Recorded the remaining DATA-01 visual review and reviewer sign-off. |
