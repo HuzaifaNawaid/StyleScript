@@ -1,326 +1,123 @@
-# Module 1 Roadmap: Data and Reader (Huzaifa Nawaid)
+# StyleScript Module 1 Roadmap — Huzaifa Nawaid
 
-**Project:** StyleScript (AI Lab CSL 411, BSE-5B, Fall 2026) | **Source:** SRS v2.0 (Sections 6, 7, 8, 9.1, 10, 11, 12)
-**Owner:** Huzaifa Nawaid (02-131242-090) | **Reviewer:** Zaid | **You review:** Jalal (Module 4)
-**Planned effort:** 10.5 points (data pipeline 3, Reader Check 5, evaluation tools 2.5)
-**Repo:** https://github.com/HuzaifaNawaid/StyleScript
+**Module:** Data and Reader · **Owner:** Huzaifa Nawaid · **Reviewer:** Zaid Ali Khan · **Huzaifa reviews:** Jalal Gul (Module 4)  
+**Course:** AI Lab CSL 411, Bahria University Karachi · **Planned effort:** 10.5 points  
+**Baseline:** [StyleScript SRS v2.1 review draft](StyleScript_SRS_v2_0.md). The SRS defines shared interfaces, gates and change control.
 
-> If this file and the SRS disagree, the SRS wins. Any change to shapes, image size, word length, dataset or targets needs approval from all 4 members (SRS 12.4).
+## Agent execution guide
 
----
+### Starting point
 
-## 0. What this module is (one minute)
+- The local setup is complete. The folders, `.gitignore`, shared `config.yaml`, Module 1 stubs and `.venv` exist. Baseline pytest result: **3 skipped**.
+- Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
+- Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
+- The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
+- **Execution status:** K0 is implemented and locally tested. Huzaifa’s real Colab run is pending. M1-T1 through M1-T8 remain pending. See [execution progress](PROGRESS.md).
 
-| Your role | What you deliver | To whom |
+### Working agreement
+
+1. Work in card order and finish one small step at a time. Give Huzaifa a five-line plan before coding. M1-T6 has separate P1 smoke and P2 validation steps.
+2. Write ordinary Python modules with CLI entry points for scripts. Use `pathlib`, the one shared config, explicit seeds or generators and boundary shape checks. Edit Module 1 files and append only Module 1 config keys. Coordinate shared config values with their owners.
+3. Every IAM script accepts `--root` and falls back to `IAM_ROOT`. Print the archive tree before choosing any paths. Supply the exact Colab command for each real-data step. Huzaifa runs it and returns the evidence. Huzaifa obtains credentials, mapping files and licensed fonts. The agent works from supplied files and outputs.
+4. Keep secrets in Colab Secrets and out of code, config, notebook outputs and the repo. Huzaifa handles repository operations. Discuss Git workflow separately when requested.
+5. Run `.\.venv\Scripts\pytest.exe -q` after each implementation step. Report the files, tests and results, Huzaifa’s next action, open questions and proposed next step. Update `docs/PROGRESS.md`, then wait for Huzaifa’s approval.
+6. Preserve SRS §6 shapes, ranges, IDs and manifest columns. Proposed changes to model family, character set, word length, canvas, contracts, dataset, priorities, evaluation methods or targets go through SRS §12.4. F1 requires all four members’ approval. Huzaifa controls the single authorized test evaluation window in P5.
+7. For completion, meet the card’s checks, save its evidence, document how to run it and get Zaid’s review for integration (SRS §§9.0, 11.2, 12.3). Report failed gates and unresolved decisions openly.
+
+### Phases and handoffs
+
+| Phase | Module 1 work | Dependency or gate |
 |---|---|---|
-| **Data owner** | Clean, correctly labelled, leak-free data, plus loader and manifests | The whole team |
-| **Owner of the Reader Check** | A frozen CNN+CTC network that checks whether a generated image really says the word that was typed | Zaid (for the training loss) |
-| **Evaluation tools** | CER/WER, font baseline, transcription sheets | All evaluation work |
+| **P0** | K0, T1 audit, T2 writer mapping. Start volunteer recruitment. | DATA-01 evidence. Verified writer IDs or team-approved F1. |
+| **P1** | T3 manifest, T4 splits/T01, T5 loader/S1, T6 Reader smoke/S2. | Zaid, Amaanullah and Jalal receive stable data interfaces. Review 20 long words and recalibrate effort. The team gate includes S1–S7. |
+| **P2** | T6 full Reader validation and resume, T7 font baseline. Finish the five-volunteer contribution. | Give Zaid the frozen Reader and loss. Give study owners the font baseline. Team component gates follow SRS §12.1. |
+| **P3** | Support small-vocabulary joint training and G3 reporting. | Use validation data to measure generated CER and report exact match. Zaid and other owners cover diversity, Inspector health and style swaps. |
+| **P4** | Support checkpoint selection, end-to-end integration and protocol freeze. | Confirm reproducible validation evidence and sign the final protocol before test access. |
+| **P5** | T8 metrics, transcription and locked evaluation. | Save T08 evidence, report study results, contribute report and demo. |
 
-**Example:** the user types "hello", the Generator draws an image, and the Reader reads it. If it reads "hallo", the text loss (`L_text`) is high and the Generator learns to fix it.
+## Task sequence and acceptance
 
-**Dependency:** Zaid, Amaanullah and Jalal all wait for your loader. **The loader (M1-T5) is your top priority.**
+The commands below specify the planned CLI interfaces. When a card is implemented, the agent provides the exact runnable command with the paths Huzaifa has supplied.
 
----
+### K0 · Colab bootstrap
 
-## 1. Where each kind of work runs
+- **File:** `notebooks/00_colab_bootstrap.ipynb`. Save the notebook with empty outputs and null execution counts.
+- **Agent:** add cells for GPU verification and Drive mount. Use the public StyleScript checkout supplied by Huzaifa, with the clone/pull workflow to be confirmed when Git is discussed. Read the Kaggle API credential at runtime from Colab Secrets. Reuse the Drive ZIP if present. On Huzaifa’s run, download it when absent and extract to the VM at `/content/iam`. Export `IAM_ROOT` and print the relative tree by directory depth. Keep the large collection of extracted files on the VM and the ZIP, checkpoints and outputs on restricted Drive.
+- **Huzaifa:** select the GPU runtime, provide the checkout and Drive directory, add the credential in Colab Secrets, and run the notebook. Share the GPU, extraction and tree output without credentials. Clear notebook outputs before saving a shareable copy.
+- **Checks and exit:** inspect notebook metadata locally. Verify in Colab that the checkout, GPU, archive and `IAM_ROOT` are usable, and demonstrate that a fresh runtime can reuse the archive.
 
-| Work | Where | Why |
+### M1-T1 · Dataset audit (DATA-01)
+
+- **Files and API:** `data/audit_iam.py`, `tests/test_data.py`, restricted one-page audit and spot-check grid. Use `audit_dataset(root, cfg, ...)`. First run `python -m data.audit_iam --root ROOT --config CONFIG --out-dir OUT --inventory-only`. Use the full audit with `--labels FILE` after the TXT format is verified.
+- **Agent:** list the extracted structure, count PNGs, identify both TXT files and print their first lines. Check the IAM ID pattern such as `a01-000u-00-00` and match image IDs to label rows. Test inventory and sampling on synthetic directories. Implement the label parser after reading the actual file evidence.
+- **Huzaifa:** run the inventory in Colab, share the two TXT previews and image count, and visually verify 20 seeded image/label pairs. Compare the observed count with 115,320 original IAM words. Compare writers to the original figure of 657 only when verified mapping makes that count possible.
+- **Checks and exit:** every SRS §7.2 row has evidence or a stated pending status. Include the licence field and original IAM terms. Zaid reviews the report. A pending writer-mapping row flows to T2.
+
+### M1-T2 · Writer mapping
+
+- **Files and API:** `data/build_writer_map.py`, `tests/test_data.py`, `writer_map.csv` with `word,form,writer`, and a restricted coverage report. Use `build_writer_map(...)` and `python -m data.build_writer_map --root ROOT --config CONFIG --mapping FILE --source A --out-dir OUT`. Use source B or C only for the corresponding verified input.
+- **Agent:** try the sources in order: A (official IAM `ascii/forms.txt`), B (published writer-labelled lists such as FragNet), then C (trusted metadata from another IAM copy after verifying the match). Use any third-party lists as mapping evidence only and keep one image corpus. Report duplicate, missing and conflicting mappings, exclusions, coverage and source.
+- **Huzaifa and team:** supply the mapping file and run the join in Colab. If A–C fail, the team can approve F1. F1 uses form grouping for references, splits and pseudo-writer classifier labels. T01 establishes form disjointness in that mode. IAM writer disjointness remains unverified. Make unseen-writer claims only from the approved volunteer protocol.
+- **Checks and exit:** synthetic join, duplicate, conflict and missing-record tests pass. Every retained record has a verified writer or the approved F1 interpretation is recorded before use.
+
+### M1-T3 · Master manifest
+
+- **Files and API:** `data/build_manifest.py`, `tests/test_data.py`, pre-split `master_manifest.csv` and rejection/count reports. Use `build_master_manifest(...)` and `python -m data.build_manifest --root ROOT --config CONFIG --labels FILE --writer-map FILE --out-dir OUT`.
+- **Agent:** follow the eight-column SRS §6.4 CSV contract, including portable root-relative paths and blank pre-split values. Use an exact full match of 1–10 lowercase ASCII letters. Keep original labels such as `Hello` and `don't` as reference-only rows when otherwise usable. Record missing, unreadable or unmapped items separately. Count target characters and target word lengths.
+- **Huzaifa:** run against the audited inputs in Colab and return file, eligibility and rejection counts.
+- **Checks and exit:** synthetic label, CSV and missing-file cases pass. All retained paths resolve. The original transcription, schema and counts are verified.
+
+### M1-T4 · Writer splits, T01 and lock
+
+- **Files and API:** `data/split_manifest.py`, `tests/test_data.py`, final master and three split CSVs, digest record and training-writer index. Use `split_by_writer(...)` and `python -m data.split_manifest --root ROOT --config CONFIG --manifest FILE --out-dir OUT`.
+- **Agent:** apply SRS §7.4 eligibility, seeded ordering and 80/10/10 writer allocation. Include mixed-label reference-only rows. Use the stable serialization and SHA-256 procedure in §6.4. Set the shared `split_hash` to the derived split digest. Save the sorted training-writer index and the test manifest’s individual digest. Keep real manifests and lock records in restricted storage.
+- **Huzaifa:** run Colab creation-time integrity checks, record the lock, and hand Amaanullah the training index. Amaanullah owns the Writer Check holdout within IAM training. Keep the regular validation and test class space separate from training labels.
+- **Checks and exit:** deterministic and disjoint synthetic splits pass T01. Verify split membership, writer groups and that ten distinct same-writer references can exclude the target. T5 adds item-level T01 tests. Creation-time checks establish the lock. After creation, verify test content only during the authorized P5 window.
+
+### M1-T5 · Preprocessing, dataset and loader (DATA-03)
+
+- **Files and API:** `data/preprocess.py`, `data/loader.py`, `data/smoke_loader.py` and `tests/test_data.py`. Preserve `load_config` and `IAMWordDataset`. Use `preprocess_word(...)` and `python -m data.smoke_loader --root ROOT --config CONFIG --manifest FILE --out-dir OUT`.
+- **Agent:** implement the Section 6 tuple in order: refs `[10,1,32,128]`, target `[1,32,128]`, ids `[10]`, length, mask `[10]`, writer index, and sample IDs. Images are float32 in `[-1,1]` with white at +1. IDs and batched lengths and training indices are int64. Mask is boolean. At validation and test, carry absent `writer_idx` through the evaluation collator and use the IDs for tracing.
+- **Geometry and sampling:** crop grayscale to ink with a small margin, fit proportionally to the 32×128 canvas, center vertically and pad the empty area white. Record source and fitted widths as preprocessing metadata. Sample ten distinct mixed-label references from the same writer and split, excluding the target. Use seeded, capped sampling across writers. Starting cap: 20 targets per writer per epoch, adjustable through its Module 1 config key. Apply mild rotation, shear, stretch and brightness/contrast only during training. Keep evaluation deterministic.
+- **Huzaifa:** run S1 on train or validation, share the 32-sample preview and loader throughput, and assess 20 real 8–10-letter words after preprocessing. If legibility fails, raise the issue with the team before changing word length or canvas.
+- **Checks and exit:** shape, dtype, range, padding, seeds, augmentation and reference tests pass. Save the preview and legibility findings. Verify the data path supplies batches fast enough for Colab GPU training. Hand the contract and run instructions to all three teammates.
+
+### M1-T6 · Reader Check
+
+- **Files and API:** `models/reader.py`, `evaluation/metrics.py` for shared CER, and Module 1 tests. Preserve `Reader(image)` and `reader_loss(images, ids, lengths)`. Put `train_reader(...)` and resume in `models/reader.py`. Zaid owns the single shared `train.py`. Ask Huzaifa and Zaid before adding any Reader entry point to it.
+- **Agent:** implement the CNN+CTC design. Inputs are `[B,1,32,128]`, and outputs are log-probabilities `[32,B,27]` plus int64 input lengths `[B]` of 32. Use log-softmax over classes and CTC with blank 0 and `zero_infinity=True`. Trim PAD from targets. Test finite loss and nonzero finite gradients to the input image through a frozen Reader, with parameters in evaluation mode and their gradients absent.
+- **P1 step:** implement and run S2 on 200 eligible real training words. Decode CTC by collapsing consecutive repeats and then removing blanks. Use shared corpus CER from SRS §10.4. S2 passes when CER on that fit subset is near zero.
+- **P2 step:** Huzaifa runs full training in Colab through the exact provided `train_reader` call with resolved root, train/val manifests, config, output path, seed and optional resume checkpoint. Use real train images for fitting and real validation CER for selection. Save to Drive every epoch. Keep three latest and the best. Restore model, optimizer, epoch/step, RNG, config and split version and verify an intentional restart. Log hours, failed runs and samples.
+- **Checks and exit:** S2 and T03 pass, validation CER reaches provisional **≤20%**, and a frozen checkpoint with resume evidence is shared with Zaid. A miss is reported. Follow the documented small recurrent-layer exception only as allowed by SRS §4.5, and use formal change control for F3 changes.
+
+### M1-T7 · Handwriting font baseline
+
+- **Files and API:** `baseline/render_font.py` and sample sheet. Preserve `render_word(text, font_path, seed)`, and add line rendering through the word pipeline. Use `python -m baseline.render_font --config CONFIG --fonts-dir DIR --text-file FILE --seed N --out-dir OUT`.
+- **Agent:** add small seeded shifts and tilts, use the same word preprocessing, and supply word images ready for Jalal’s Page Builder. Test reproducibility and the image contract on local fixtures.
+- **Huzaifa:** obtain 3–5 handwriting fonts with suitable licences, record sources and restrictions, and generate the sample sheet. Coordinate with Amaanullah and Jalal for EV-06. The real, generated and font versions use the same intended text, resolution, background, margins and page settings. The reference crops come from a different part of the volunteer page.
+- **Checks and exit:** script and seeded sample sheet run with the verified fonts, and the study owners have the word and line inputs.
+
+### M1-T8 · Metrics, transcription and locked evaluation
+
+- **Files and API:** `evaluation/metrics.py`, `evaluation/prepare_transcriptions.py`, `evaluation/score_transcriptions.py`, Module 1 tests, report template and a private answer key. T6 introduces shared `cer(ref, hyp)`. T8 adds `wer(ref, hyp)` and completes cross-checks with `jiwer`. Plan the scoring CLI as `python -m evaluation.score_transcriptions --responses FILE --key FILE --config CONFIG --seed N --out-dir OUT`. The IAM stimulus script also accepts `--root`.
+- **Agent:** implement the SRS §10.4 scoring rules, seeded source-blind presentation, response coverage, counts and interval export. Include checks for empty submissions, whitespace and corpus weighting. Pair the answer key with the stimulus IDs. Keep the key and real responses in restricted storage.
+- **Huzaifa and team:** sign the protocol with the frozen checkpoint, target values, seeds, planned item lists and deterministic rules for locked-test items. Huzaifa opens the IAM test split once in P5 after verifying the digest. Run the declared stages within that window. Record any bug rerun with the reason and version.
+- **Checks and exit:** EV-02 uses 200 generated, 200 real and 200 font words and at least two different readers per item. Report CER/WER, counts and 95% intervals by source against the provisional generated CER **≤30%**. EV-03 reports exact match and CER for words present/absent in the training vocabulary and applies F1 claim limits if needed. Save T08 export metadata, seeded samples, failure examples and the report template. An independent recognizer is optional after the core gate under S-10.
+
+## Team support and approval boundaries
+
+- **P0–P2 volunteer work:** collect five of the team’s twenty participants with SRS §7.6 and Appendix B instructions, IDs V01–V20 and recorded consent. Keep raw photos local, share coded stimuli only under the recorded consent, and support deletion requests. The collected assessment set is reserved for testing and studies. Recruit at least six realism-test raters as your share.
+- **P3 G3:** use the frozen Reader to measure validation generated-word **CER ≤50%**. Report exact match alongside it. Zaid, Amaanullah and Jalal cover seeded variation, Inspector saturation and visible style swap as assigned. If a criterion fails, record troubleshooting and bring F2 or F3 to the team before changing the model plan or protocol.
+- **P4–P5:** contribute to the signed evaluation protocol and preserve the lock. Keep seeded figures, counts, failed outputs and run metadata alongside results. Write your report sections and take part in demo and viva preparation.
+- **Approval and handoff:** Zaid checks manifests, leakage, loader shapes/range and the Reader interface. Huzaifa reviews Jalal’s Inspector, Word Cutter and Page Builder. Record weekly effort and issues. The team resolves contract or evaluation changes via SRS §12.4. A scientific result and a software implementation each need their own evidence.
+- **External inputs still needed:** Huzaifa’s Colab checkout and Drive location, the Kaggle credential in Secrets, audited archive and mapping outputs, and licensed font files. These inputs belong to the relevant card. The docs record no verified dataset results or final team signatures.
+
+## Roadmap change log
+
+| Date | Area | Change |
 |---|---|---|
-| Writing code (`.py` files), tests, Git | **Antigravity IDE (laptop)** | Editor, coding agent, Git |
-| Viewing the dataset, audit, preprocessing runs, Reader training | **Kaggle Notebook** | The IAM dataset is attached there, free GPU |
-| Small tests (shapes, CER function, split logic) | Laptop (`.venv`, CPU) | No dataset needed, fake data is enough |
-
-Flow: `write in Antigravity -> push to GitHub -> git clone/pull in Kaggle -> run -> small output files (manifests) back into the repo`.
-
-**Never in Git:** raw images, checkpoints (`*.pt`), volunteer photos, tokens.
-Kaggle's working folder resets after a session. Save checkpoints to a Kaggle Dataset or Drive (SRS 8.4).
-
----
-
-## 2. Timeline at a glance
-
-| Phase | Your work | Exit criteria (SRS 12.1) | Tasks |
-|---|---|---|---|
-| **P0** Setup + dataset gate | Setup, audit, writer mapping | Repo and env ready, DATA-01 complete, writer mapping solved or F1 approved | Setup, M1-T1, M1-T2 |
-| **P1** Contracts + smoke tests | Manifest, splits, loader, Reader overfit | S1 and S2 pass, 20 real 8 to 10 letter words checked for legibility | M1-T3, T4, T5, start of T6 |
-| **P2** Component validation | Bring the Reader to target CER | Real validation CER <= 20% (EV-09) | M1-T6, M1-T7 |
-| **P3** Joint training + gate G3 | Support Zaid, CER on generated words | G3 criteria (CER on generated <= 50%) | Support |
-| **P4** Full training + integration | Frozen Reader checkpoint, freeze protocol | Checkpoint chosen, evaluation protocol frozen | Support |
-| **P5** Evaluation + report | Transcription, CER/WER, font baseline results | EV-02, EV-03, T08 complete | M1-T8 + studies |
-
-Planning unit: about one week per phase. **The order and gates are fixed, not the dates.**
-At the end of P1, recalibrate the effort estimates using your real hours (effort log).
-
----
-
-## PHASE 0: Setup and dataset gate
-
-### 0.1 Local setup (30 min)
-Give the Antigravity agent `StyleScript_Setup_Agent_Instructions.md`. Result: folders, `.gitignore`, `config.yaml`, stubs, `.venv`, and `pytest -q` (all skipped).
-
-Your files:
-```
-data/loader.py   models/reader.py   baseline/render_font.py
-evaluation/metrics.py   tests/test_data.py   config.yaml   notebooks/
-```
-After setup, connect Git for the first time: link the repo `HuzaifaNawaid/StyleScript`, create branch `huzaifa/module1-data`, make the first commit and push. Check `git status` first: no images or checkpoints staged.
-
-### 0.2 M1-T1: Dataset audit (DATA-01) [KAGGLE]
-**Goal:** find out what the dataset really contains before writing any training code.
-
-**Steps:**
-1. Open kaggle.com/datasets/nibinv23/iam-handwriting-word-database, click **New Notebook**. Settings: Internet ON (needed for git clone), GPU ON.
-2. Cells (one per row of SRS 7.2):
-   ```python
-   import glob, os, random
-   root = "/kaggle/input/iam-handwriting-word-database"
-   print(os.listdir(root))
-   pngs = glob.glob(f"{root}/iam_words/**/*.png", recursive=True)
-   print(len(pngs), "PNGs (expected about 115,320)")
-   print(open(f"{root}/words_new.txt").read()[:1500])   # understand the columns
-   ```
-3. Check the filename pattern: IAM format is `form-line-word`, for example `a01-000u-00-00` (form = `a01-000u`).
-4. Identify the second TXT file.
-5. **Spot check:** plot 20 random image and label pairs and verify each label by eye.
-6. Write down the licence: Kaggle says "Unknown", original IAM is non-commercial research only.
-7. Kaggle's folder preview may show "empty" while the summary says 115k PNGs. Confirm the real count in the notebook.
-
-**Done when:** a one-page audit report with every row of SRS 7.2 filled in, reviewed by Zaid.
-**Evidence (SRS 11.2):** audit report and writer map.
-
-### 0.3 M1-T2: Writer mapping [KAGGLE + web]
-**Goal:** know the **writer ID** of every word. This is the riskiest task.
-
-**Why it matters:** there are 1,539 pages (forms) but only 657 writers. **Form ID is not Writer ID.** Splitting by form would put the same person's handwriting in both train and test (leakage), and the Writer Check could not be trained honestly.
-
-**Paths, in order:**
-
-| Path | What to do | Watch out for |
-|---|---|---|
-| **A** | Official IAM `ascii/forms.txt` (form to writer). Free registration on the official site, retry download | The site did not load for the team: try another time or network |
-| **B** | Published writer-labelled word lists (FragNet writer identification), filenames like `000-a01-107u-00-01-We.png` (first part = writer ID) | Third-party. Check how many of our images they cover. Use only the word-to-writer mapping, **not** their train/test split |
-| **C** | Another IAM copy that includes the `ascii` folder | Verify counts and a few images. **Never mix two copies** |
-| **F1** | If A to C all fail: treat each **form as a pseudo-writer**, for training only | **Needs approval from all four members.** IAM-internal results then cannot claim unseen writers; those claims move to the volunteers |
-
-**Output:** `writer_map.csv` (word, form, writer).
-**Done when:** every kept image has a writer ID, or F1 is approved and recorded.
-
-### Phase 0 exit checklist
-- [ ] Repo, `.venv`, `config.yaml` ready
-- [ ] Audit report approved by Zaid
-- [ ] Writer mapping solved or F1 formally agreed
-
----
-
-## PHASE 1: Contracts and smoke tests
-
-### 1.1 M1-T3: Master manifest [KAGGLE]
-Parse the labels and create `master_manifest.csv` with columns:
-
-`word_id, image_path, form_id, writer_id, text, text_len, is_target_eligible, split`
-
-**Rule (DATA-02):** `is_target_eligible = True` only when the label is **exactly 1 to 10 lowercase letters a-z** (regex `^[a-z]{1,10}$`).
-
-| Label | Eligible? |
-|---|---|
-| `hello` | Yes |
-| `Hello`, `don't`, `2024`, `a-b`, `extraordinary` (13 letters) | No |
-
-**Never change a label.** Lowercasing "Hello" so it passes the filter is wrong (a common mistake).
-**Done when:** no missing files; a table of letter and word-length counts is ready.
-
-### 1.2 M1-T4: Splits and leakage test T01 [KAGGLE + LOCAL]
-- **Writer-wise split 80/10/10** (train/val/test) with a **fixed seed** (`config.yaml: seed`), deterministic.
-- No writer appears in two splits.
-- **Writer eligibility:** at least `min_eligible_targets = 20` valid targets and at least 10 reference candidates. Others are excluded and logged.
-- Save the three manifests plus a **hash**. Record and **lock the test manifest hash**; the test split is opened only once, at the very end (SRS 10.5).
-- Fill `config.yaml: split_hash`.
-
-**Test T01 (automated, `tests/test_data.py`):**
-1. Train, val and test writer sets are disjoint.
-2. Every sample's references come from the target's writer.
-3. The target is not among its own references.
-
-**Done when:** T01 passes; test manifest hash recorded and locked.
-**Evidence:** manifests with hashes.
-
-### 1.3 M1-T5: Dataset and loader (DATA-03) [LOCAL code + KAGGLE run]
-**`dataset[i]` returns:** `refs [10,1,32,128]`, `target [1,32,128]`, `ids [10]`, `length`, `mask [10]`, `writer_idx`, `sample_ids`. Dtype float32, range [-1,1].
-
-**Preprocessing (every image):**
-1. Read as grayscale. Never modify the raw file.
-2. Crop to the ink with a small margin.
-3. Scale to height 32, keeping aspect ratio. If the width exceeds 128, scale down to fit 128.
-4. Pad on the right with white. Range `[-1,1]`, **white = +1, ink = -1**.
-5. **Record the original width** (the Page Builder trims padding later).
-6. **Training-only augmentation:** rotation about +-3 degrees, small shear, horizontal stretch about +-10%, small brightness and contrast change. **No flips, no heavy blur.** **Never augment val or test.**
-
-**Reference sampling (DATA-02):** for each target, take 10 **distinct** images from the same writer with **any label** (capitals, digits and punctuation are fine), never the target itself. Do not use only clean lowercase references: at use time the Word Cutter cuts mixed words from a real photo, so the model must see the same kind of input in training.
-
-**Even sampling:** cap each writer per epoch so a few prolific writers do not dominate. Report letter and word-length frequencies.
-
-**Text ids:** 0 = PAD, 1..26 = a..z; `length` (1..10); `mask` is True where there is a real letter.
-
-**Performance:** the loader must not starve the GPU (`num_workers`, cache preprocessed tensors).
-
-**Smoke test S1:** load 32 samples and save a preview grid; shapes and range match Section 6 and the images look like words.
-**Phase 1 check (SRS 7.5):** at 32 x 128 a 10-letter word is scaled down a lot. **Look at 20 real 8 to 10 letter words after preprocessing.** If they are not legible, raise it **immediately** (options: fewer letters, for example 8, or a larger canvas, both through change control).
-
-**Done when:** shape and range tests pass, preview grid saved, loader is not slow.
-**Handoff:** once the loader is merged, tell the group (Zaid, Amaanullah and Jalal are waiting).
-
-### Phase 1 exit checklist (your part)
-- [ ] T01 passes, manifests and hashes saved
-- [ ] Loader and S1 pass, shape/range tests pass
-- [ ] Legibility of 20 real 8 to 10 letter words checked
-- [ ] Effort log filled in; recalibration at the end of P1
-
----
-
-## PHASE 2: Reader Check (M1-T6) and font baseline (M1-T7)
-
-### 2.1 M1-T6: Reader Check [LOCAL code + KAGGLE GPU training]
-
-**What it is:** a CNN with **CTC loss**. It reads a sequence of letters from an image without being told where each letter is.
-
-**Design (SRS 4.5):**
-- Input `[B,1,32,128]` -> CNN reduces the image to **32 time steps** -> `Conv1d` layers -> **27 classes** (0 = CTC blank, 1..26 = a..z) -> `log_softmax`.
-- Loss: `CTCLoss(blank=0, zero_infinity=True)`.
-- **Start with convolution only.** Add one small bidirectional recurrent layer only if real-image CER stays above target (a documented exception).
-
-**Output format (contract):** log-probs `[32,B,27]` (**T,B,C order**), input lengths `[B]` (all 32).
-
-**API (give to Zaid):**
-- `Reader(image)` returns log-probs and lengths
-- `reader_loss(images, ids, lengths)`
-
-**Usual CTC pitfalls:**
-```python
-# 1) always log_softmax
-logp = out.log_softmax(dim=-1)          # [B,T,C] or whatever your layout is
-logp = logp.permute(1, 0, 2)            # CTC needs [T,B,C]
-# 2) input_lengths = torch.full((B,), 32, dtype=torch.long)
-# 3) never pass PAD (0) in targets; cut targets by length
-loss = ctc(logp, targets, input_lengths, target_lengths)
-```
-`inf`/`NaN` loss usually means the label is longer than the input or the lengths are wrong. Use `zero_infinity=True` and check lengths.
-
-**Training protocol:**
-1. Train on **real train images only.** **Never use validation or test images.**
-2. First the **S2 overfit test:** train on only 200 real words, CER should reach about 0. If it fails, check the model, loss and labels before anything else.
-3. Then full training; monitor validation CER.
-4. Save a checkpoint every epoch, keep the last 3 plus the best by validation. Copy to a Kaggle Dataset or Drive.
-5. Fixed seed, save the config and run log.
-6. Target: **real validation CER <= 20%** (provisional, EV-09). If you miss it, report it, do not hide it.
-
-**After freezing (required):**
-```python
-reader.eval()
-for p in reader.parameters(): p.requires_grad_(False)
-# check: gradients still reach the input image
-x = torch.randn(4,1,32,128, requires_grad=True)
-reader_loss(x, ids, lengths).backward()
-assert x.grad is not None and torch.isfinite(x.grad).all()
-```
-
-**Done when:** val CER <= 20%, S2 passes, gradient check passes, checkpoint saved.
-**Test T03 (your part):** forward shapes match Section 6, loss is finite, gradients reach only the intended parameters.
-
-### 2.2 M1-T7: Font baseline [LOCAL + KAGGLE]
-**Goal:** a "computer-made" handwriting for comparison. The GAN should beat plain fonts (EV-06 and EV-02 report font results separately).
-1. Choose **3 to 5 free handwriting fonts** and **check their licences**.
-2. Render words and lines (Pillow/OpenCV) with **small random shifts and tilts (seeded)**.
-3. Pass them through the same **32 x 128 pipeline**.
-4. Deliver `baseline/render_font.py` and a sample sheet.
-
-**Done when:** the script runs and the sample sheet exists.
-
-### Phase 2 exit checklist
-- [ ] Reader val CER <= 20% (EV-09), S2 passes, frozen checkpoint saved
-- [ ] Font baseline script and sample sheet
-- [ ] Your share of volunteer collection (each member collects 5 volunteers, SRS 7.6)
-
----
-
-## PHASE 3 and PHASE 4: Support role
-
-Your Reader is now used in Zaid's joint training. Your job:
-- Give Zaid a stable `Reader`/`reader_loss` and a frozen checkpoint; no shape changes.
-- **Gate G3 (end of P3)** on validation writers: your Reader measures the **CER on generated words (<= 50%)**. The other two criteria (variation score, style swap M3-T4) belong to other owners. If a criterion fails, follow SRS 8.7 troubleshooting, then fallback F2 (SRS Section 13), and record the decision with evidence.
-- **P4:** once the best checkpoint is chosen, help **freeze the evaluation protocol**; tune on **validation only**.
-- Troubleshooting that touches you: "CTC loss inf/NaN" -> `zero_infinity=True`, check lengths.
-
----
-
-## PHASE 5: Evaluation (M1-T8) [LOCAL + KAGGLE + people]
-
-### 5.1 M1-T8: Metrics and transcription tools
-1. **Implement CER/WER yourself** (edit distance), then cross-check with a library (`jiwer`).
-   - Example: ref `hello`, hyp `hallo` -> CER = 1/5 = 20%.
-   - Tests on known strings (T08).
-2. **Transcription sheet** (SRS 10.4) and a **scoring script**.
-3. Report template ready.
-
-### 5.2 EV-02 Readability by transcription
-1. Pick **200 generated + 200 real + 200 font words** **by seed, not by looks**; generated words from held-out writers, valid vocabulary.
-2. Show each image alone, in **random order**, without saying which type it is.
-3. At least **2 different people** type what they read for each word.
-4. Compute CER and WER: report **real, generated and font separately**.
-5. Optional (S-10): an independent recognizer (note: some were trained on IAM and may have seen your test writers).
-- **Target:** generated CER <= 30% (provisional).
-
-### 5.3 EV-03 Seen vs unseen words
-On held-out writers, report **exact match and CER separately** for words in the training vocabulary and new words. Report only, no target.
-
-### 5.4 FR-09 Locked evaluation
-Open the test split **only once**, after the protocol is frozen. Export metrics, configuration, seeds and sample outputs.
-
-**Evidence (SRS 11.2):** transcription sheets and scores, metric files with configuration and seeds.
-
----
-
-## 3. Your deliverables (SRS 7.7)
-
-- [ ] Dataset audit report
-- [ ] `writer_map.csv`
-- [ ] Master and split manifests with hashes
-- [ ] Preprocessing script
-- [ ] Sample preview grid
-- [ ] Data loader with tests
-- [ ] Rejection report (excluded writers and labels)
-- [ ] Licence note
-- [ ] Automated leakage test (T01)
-- [ ] Volunteer collection log (IDs only, no names)
-- [ ] Reader Check checkpoint and `models/reader.py`
-- [ ] `baseline/render_font.py` and sample sheet
-- [ ] `evaluation/metrics.py`, transcription sheet and scoring script
-- [ ] Module README explaining how to run everything
-
-## 4. Definition of done (every task, SRS 12.3)
-
-Tests pass -> the "done when" condition is met -> reviewer (Zaid) approves and it is merged -> module README written -> no hard-coded paths or settings -> evidence file saved.
-
-## 5. Git and review routine
-
-- One feature branch per task (for example `huzaifa/m1-t3-manifest`). Merge only after Zaid approves and the contract tests pass.
-- **You review Jalal (Module 4):** his Inspector, Word Cutter and Page Builder. Check shape asserts, seeds, no hard-coded values, tests.
-- Weekly integration meeting (30 to 45 minutes): demo, contract tests, issue log, effort log.
-- If code and SRS disagree, fix one of them the same day.
-
-## 6. Common mistakes to avoid
-
-1. Treating a form ID as a writer ID.
-2. Filtering reference crops to lowercase only.
-3. Lowercasing capital-letter labels so they pass the filter.
-4. Forgetting `log_softmax`, or giving CTC the wrong order instead of `[T,B,C]`.
-5. Using validation or test images when training the Reader.
-6. Augmenting validation or test data.
-7. Committing raw data, checkpoints or volunteer photos to Git.
-8. Quietly changing shapes or constants (needs change control).
-9. Leaving the frozen Reader without `eval()` and `requires_grad=False`, or breaking gradient flow through it.
-10. Opening the test manifest for tuning.
-
-## 7. Next step
-
-After the setup is finished, start **M1-T1 (audit)**. Share the cell outputs (PNG count, first lines of `words_new.txt`) and the writer mapping path becomes clear.
+| 2026-12-10 | Phase A and first Phase B review | Audited v2.0, recorded the completed local setup, switched IAM runtime to Colab, added K0 and explicit task cards, and documented approval gates. |
+| 2026-12-10 | Final consistency pass | Consolidated duplicated tasks, aligned writer-label handling, deterministic manifests and locking with the SRS v2.1 review draft, and carried the public-source policy across both files. |
+| 2026-12-10 | Reader and evaluation | Made the P1/P2 split and early shared CER dependency explicit. Aligned G3, participant handling, font study handoff and the P5 protocol. |
+| 2026-12-10 | Setup reference | Retired the one-time setup instructions. Kept the verified local baseline and workflow in this guide. |
+| 2026-12-10 | K0 | Added the no-output Colab bootstrap and synthetic tests. The first Colab run and Drive reuse evidence are pending. |
