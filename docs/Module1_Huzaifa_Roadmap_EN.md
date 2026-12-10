@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** K0 is implemented and locally tested. Huzaifa’s real Colab run is pending. M1-T1 through M1-T8 remain pending. See [execution progress](PROGRESS.md).
+- **Execution status:** K0’s first Colab run verified the T4, Drive download and local extraction. Checkout and fresh-runtime cache reuse remain to verify. The M1-T1 inventory script is locally tested and awaiting Colab output. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -48,7 +48,7 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 
 ### M1-T1 · Dataset audit (DATA-01)
 
-- **Files and API:** `data/audit_iam.py`, `tests/test_data.py`, restricted one-page audit and spot-check grid. Use `audit_dataset(root, cfg, ...)`. First run `python -m data.audit_iam --root ROOT --config CONFIG --out-dir OUT --inventory-only`. Use the full audit with `--labels FILE` after the TXT format is verified.
+- **Files and API:** `data/audit_iam.py`, `tests/test_audit_iam.py`, restricted one-page audit and spot-check grid. Use `audit_dataset(root, cfg)` for the inventory. First run `python -m data.audit_iam --root ROOT --config CONFIG --out-dir OUT --inventory-only`. The full audit adds `--labels FILE` after the TXT format is verified.
 - **Agent:** list the extracted structure, count PNGs, identify both TXT files and print their first lines. Check the IAM ID pattern such as `a01-000u-00-00` and match image IDs to label rows. Test inventory and sampling on synthetic directories. Implement the label parser after reading the actual file evidence.
 - **Huzaifa:** run the inventory in Colab, share the two TXT previews and image count, and visually verify 20 seeded image/label pairs. Compare the observed count with 115,320 original IAM words. Compare writers to the original figure of 657 only when verified mapping makes that count possible.
 - **Checks and exit:** every SRS §7.2 row has evidence or a stated pending status. Include the licence field and original IAM terms. Zaid reviews the report. A pending writer-mapping row flows to T2.
@@ -121,3 +121,4 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | Reader and evaluation | Made the P1/P2 split and early shared CER dependency explicit. Aligned G3, participant handling, font study handoff and the P5 protocol. |
 | 2026-12-10 | Setup reference | Retired the one-time setup instructions. Kept the verified local baseline and workflow in this guide. |
 | 2026-12-10 | K0 | Added the no-output Colab bootstrap and synthetic tests. The first Colab run and Drive reuse evidence are pending. |
+| 2026-12-10 | K0 evidence and M1-T1 | Recorded the first Colab run and observed TXT paths. Added the tested M1-T1 inventory stage. |
