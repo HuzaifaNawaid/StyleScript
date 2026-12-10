@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** The first K0 Colab run and M1-T1 inventory are verified. Fresh-runtime cache reuse still needs evidence. M1-T1 label coverage and the spot-check grid are locally tested and awaiting a real Colab run and visual review. See [execution progress](PROGRESS.md).
+- **Execution status:** The first K0 Colab run and M1-T1 mirror audit are verified. Fresh-runtime cache reuse still needs evidence. DATA-01 acceptance is open because the mirror labels cover 44,564 of 115,320 PNGs. M1-T2 source A preparation starts with the original IAM ASCII bundle to address both label coverage and writer mapping. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -123,3 +123,4 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | K0 | Added the no-output Colab bootstrap and synthetic tests. The first Colab run and Drive reuse evidence are pending. |
 | 2026-12-10 | K0 evidence and M1-T1 | Recorded the first Colab run and observed TXT paths. Added the tested M1-T1 inventory stage. |
 | 2026-12-10 | M1-T1 label audit | Recorded the successful Colab inventory and added full TXT comparison, image-label coverage and the seeded spot-check grid. |
+| 2026-12-10 | DATA-01 evidence and M1-T2 prep | Recorded the 38.64% mirror label coverage and selected the authorized original IAM metadata as the next input to verify. |

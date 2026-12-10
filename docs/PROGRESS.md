@@ -20,9 +20,15 @@
 
 ## 2026-12-10 · M1-T1 DATA-01 label coverage and spot check
 
-**Status:** Implemented and locally verified. Real coverage and visual spot-check results are pending.
+**Status:** Real mirror audit complete. DATA-01 acceptance remains open because both mirror TXT files cover only 38.64% of PNGs. The spot-check tally and Zaid's review are pending.
 
 - [Label audit](../data/audit_iam.py) reads the observed eight metadata fields and preserves the remaining transcription. It compares the TXT files by SHA-256 and label content, checks the PNG-to-label join, reports malformed and ambiguous rows, and prepares a seeded 20-pair image grid. The grid preserves the sampled image and shows the original transcription and segmentation status.
 - Local `.\.venv\Scripts\pytest.exe -q`: **12 passed, 3 skipped**. Tests cover differing and identical TXT files, label preservation, missing and ambiguous joins, and deterministic grid export.
-- **Huzaifa:** use the updated Colab checkout to run the full audit with `--labels iam_words/words.txt --compare-labels words_new.txt` and the existing root, config and output folder. Share the `coverage` and `comparison` blocks. Review `spot_check.png` and report how many of the 20 captions match, with IDs for any issues.
-- **Next:** record the real label and spot-check results for Zaid’s DATA-01 review. Then proceed to M1-T2 writer mapping.
+- **Real audit:** 44,564 of 115,320 PNGs have a unique label and 70,756 lack one. There are zero ambiguous joins or label IDs without a PNG. The two TXT files share all 44,564 parsed IDs, transcriptions and segmentation statuses. The nested TXT has one incomplete row, while the top-level TXT has zero malformed rows. Of the matching labels, 38,305 are marked `ok` and 6,259 are marked `err`.
+- **Visual evidence:** all 20 sampled PNGs opened. Huzaifa reported reviewing all 20 pairs. Record the number confirmed to match and any exception IDs before signing off.
+- **Next:** obtain the original IAM 3.0 ASCII metadata and verify the transcriptions against the same mirror PNGs. Keep both mirror TXT files as audit evidence. Send the one-page DATA-01 summary to Zaid for review after updating coverage and the spot-check tally.
+
+## 2026-12-10 · M1-T2 source A preparation
+
+- The original IAM 3.0 dataset record lists an `ascii.tar` metadata bundle (7.8 MB). Fetch it through the [authorized IAM 3.0 deposit](https://zenodo.org/records/19003721) and verify the `forms.txt` and `words.txt` member paths. Keep the bundle in restricted Drive storage.
+- Re-audit official transcriptions against the current image archive and record ID coverage and disagreements before replacing the reference label source. Verify the form-to-writer mapping with the extracted `forms.txt` before building the writer map or splitting writers. No writer mapping results have been reported yet.
