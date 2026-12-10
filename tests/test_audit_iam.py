@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from PIL import Image
 
 from data.audit_iam import audit_dataset, main
 
@@ -72,3 +73,82 @@ def test_cli_requires_dataset_root(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="2"):
         main(["--config", "config.yaml", "--out-dir", str(tmp_path), "--inventory-only"])
     assert "Pass --root or set IAM_ROOT" in capsys.readouterr().err
+
+
+def test_label_audit_preserves_transcriptions_and_reports_coverage(tmp_path):
+    for i in range(4):
+        (tmp_path / f"a01-000u-00-{i:02}.png").touch()
+    words = tmp_path / "words.txt"
+    words.write_text(
+        "# format: a01-000u-00-00 ok 154 1 408 768 27 51 AT A\n"
+        "a01-000u-00-00 ok 154 408 768 27 51 NPT New  York\n"
+        "a01-000u-00-01 err 154 408 768 27 51 NPT Mr.\n"
+        "a01-000u-00-02 ok 154 408 768 27 51 VB go\n"
+        "a01-000u-00-02 ok 154 408 768 27 51 VB stop\n"
+        "a01-000u-00-04 ok 154 408 768 27 51 AT A\n"
+        "a01-000u-00-06 ok 154 408 missing 27 51 VB broken\n",
+        encoding="utf-8",
+    )
+    other = tmp_path / "words_new.txt"
+    other.write_text(
+        words.read_text(encoding="utf-8").replace("New  York", "New York")
+        .replace("a01-000u-00-01 err", "a01-000u-00-01 ok")
+        .replace("a01-000u-00-04", "a01-000u-00-05"),
+        encoding="utf-8",
+    )
+
+    report = audit_dataset(tmp_path, {"seed": 42}, labels=words, compare_labels=other)["label_audit"]
+
+    assert report["source"]["malformed_row_count"] == 1
+    assert report["source"]["malformed_examples"][0]["line"] == 7
+    assert report["source"]["duplicate_label_id_count"] == 1
+    assert report["source"]["conflicting_label_id_count"] == 1
+    assert report["coverage"] == {
+        "png_with_unique_label_count": 2,
+        "png_missing_label_count": 1,
+        "png_with_ambiguous_join_count": 1,
+        "label_ids_without_png_count": 1,
+        "missing_label_id_examples": ["a01-000u-00-03"],
+        "label_ids_without_png_examples": ["a01-000u-00-04"],
+    }
+    comparison = report["comparison"]
+    assert comparison["byte_identical"] is False
+    assert comparison["source_only_id_count"] == comparison["comparison_only_id_count"] == 1
+    assert comparison["shared_ambiguous_id_count"] == 1
+    assert comparison["different_text_count"] == comparison["different_status_count"] == 1
+    assert {item["text"]: item["status"] for item in report["spot_check"]} == {
+        "New  York": "ok",
+        "Mr.": "err",
+    }
+
+
+def test_full_cli_writes_seeded_grid_and_detects_identical_files(tmp_path, capsys):
+    iam = tmp_path / "iam"
+    iam.mkdir()
+    word_ids = [f"a01-000u-00-{i:02}" for i in range(24)]
+    with Image.new("L", (64, 16), "white") as word:
+        for word_id in word_ids:
+            word.save(iam / f"{word_id}.png")
+
+    text = "".join(f"{word_id} ok 154 408 768 27 51 AT The\n" for word_id in word_ids)
+    for name in ("words.txt", "words_new.txt"):
+        (iam / name).write_text(text, encoding="utf-8")
+    config = tmp_path / "config.yaml"
+    config.write_text("seed: 42\n", encoding="utf-8")
+    output = tmp_path / "out"
+    main([
+        "--root", str(iam), "--config", str(config), "--out-dir", str(output),
+        "--labels", "words.txt", "--compare-labels", "words_new.txt",
+    ])
+
+    report = json.loads((output / "dataset_label_audit.json").read_text(encoding="utf-8"))["label_audit"]
+    assert report["comparison"]["byte_identical"] is True
+    assert report["coverage"]["png_with_unique_label_count"] == 24
+    assert len({entry["word_id"] for entry in report["spot_check"]}) == 20
+    repeated_audit = audit_dataset(iam, {"seed": 42}, labels=iam / "words.txt")
+    assert report["spot_check"] == repeated_audit["label_audit"]["spot_check"]
+    assert report["spot_check_unreadable"] == []
+    with Image.open(output / "spot_check.png") as grid:
+        assert grid.format == "PNG"
+        assert grid.size == (1200, 660)
+    assert "Spot-check grid saved to" in capsys.readouterr().out
