@@ -68,3 +68,11 @@ python -m models.reader --stage full --root ROOT --config config.yaml --manifest
 ```
 
 Review `best_val_cer`, `validation_cer_passed`, `resume_verified` and `t03_gradient_passed` in the report before T7. The validation CER target is at most 20%. Use `load_frozen_reader(best_checkpoint, device=...)` to load the best model for downstream integration.
+
+### Lower learning rate resume trial
+
+After updating the Colab checkout, run **M1-T6 · Lower learning rate resume trial**. This continues from epoch 60 for ten more epochs at 0.0003 while retaining the model and Adam history. It saves trial checkpoints and `reader_report.json` in `MyDrive/StyleScript/checkpoints/m1-t6-reader-low-lr`. The trial report's best validation CER covers epochs 61 onward and lists the original run's best CER for comparison. Rerunning the cell resumes from the latest trial checkpoint.
+
+```text
+python -m models.reader --stage full --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --val-manifest SPLIT_DIR/manifest_val.csv --t5-dir S1_DIR --s2-dir S2_DIR --out-dir TRIAL_DIR --resume-checkpoint READER_DIR/epoch-00060.pt --resume-learning-rate 0.0003 --epochs 70
+```

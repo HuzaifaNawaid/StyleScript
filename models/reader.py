@@ -338,7 +338,7 @@ def ensure_best_checkpoint(out_dir, latest_state):
 
 
 def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resume_checkpoint=None, *,
-                 t5_dir, s2_dir, epochs=15, workers=2, device=None):
+                 t5_dir, s2_dir, epochs=15, workers=2, device=None, resume_learning_rate=None):
     """Fit on real train images, select by validation CER and resume at epoch boundaries."""
     cfg = config if isinstance(config, dict) else load_config(config)
     root, manifests, split_hash, audit, audit_hash = reader_data(
@@ -349,6 +349,8 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
     target, cap = cfg["reader_val_cer_target"], cfg["targets_per_writer_epoch"]
     if min(batch_size, epochs, cap) < 1 or workers < 0 or not lr > 0 or not 0 <= target <= 1:
         raise ValueError("Check full Reader batch size, epochs, worker count, learning rate and CER target.")
+    if resume_learning_rate is not None and not 0 < resume_learning_rate < lr:
+        raise ValueError("The trial learning rate must be positive and below the full Reader rate.")
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     random.seed(seed)
     torch.manual_seed(seed)
@@ -370,17 +372,28 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
     val_loader = DataLoader(
         ReaderTargets(val), generator=torch.Generator().manual_seed(seed), **loader_options,
     )
-    identity = {
+    source_identity = {
         "split_hash": split_hash, "ink_audit_sha256": audit_hash, "s2_checkpoint_sha256": s2_digest,
         "seed": seed, "config": {**cfg, "split_hash": split_hash},
     }
-    out_dir = Path(out_dir)
+    identity = source_identity
+    if resume_learning_rate is not None:
+        identity = {**source_identity, "resume_learning_rate": resume_learning_rate}
+    out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     epochs_on_drive = sorted(out_dir.glob("epoch-*.pt"))
+    starting_trial = resume_learning_rate is not None and not epochs_on_drive
     if epochs_on_drive:
         latest = epochs_on_drive[-1]
         if resume_checkpoint is None or Path(resume_checkpoint).resolve() != latest.resolve():
             raise ValueError(f"Resume from the latest full Reader checkpoint: {latest}")
+    elif starting_trial:
+        if resume_checkpoint is None or (out_dir / "best.pt").exists() or (out_dir / "reader_report.json").exists():
+            raise ValueError("Start the lower-rate trial in a separate folder with the latest full Reader checkpoint.")
+        latest = Path(resume_checkpoint).resolve()
+        source_checkpoints = sorted(latest.parent.glob("epoch-*.pt"))
+        if latest.parent == out_dir or not source_checkpoints or latest != source_checkpoints[-1]:
+            raise ValueError("Start the trial from the latest epoch checkpoint in the original Reader folder.")
     elif resume_checkpoint is not None or (out_dir / "best.pt").exists():
         raise ValueError("Use the full Reader folder with its latest epoch checkpoint.")
 
@@ -388,20 +401,39 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     start_epoch, step, best_epoch, best_cer = 0, 0, 0, float("inf")
     history, resume_events = [], []
-    if epochs_on_drive:
+    trial = None
+    if epochs_on_drive or starting_trial:
         state = torch.load(latest, map_location="cpu", weights_only=True)
-        if state["identity"] != identity:
+        expected_identity = source_identity if starting_trial else identity
+        if state["identity"] != expected_identity:
             raise ValueError("Checkpoint training settings, S2 evidence or split differ from this run.")
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         start_epoch, step = state["epoch"], state["step"]
-        best_epoch, best_cer = state["best_epoch"], state["best_cer"]
         history, resume_events = state["history"], state["resume_events"]
         if step < 1 or not optimizer.state:
             raise ValueError("The full Reader checkpoint has no saved optimizer updates.")
-        ensure_best_checkpoint(out_dir, state)
-        for older in epochs_on_drive[:-3]:
-            older.unlink()
+        if starting_trial:
+            if epochs <= start_epoch:
+                raise ValueError("Set the trial's total epoch limit above its source epoch.")
+            source_lr = optimizer.param_groups[0]["lr"]
+            if source_lr != lr:
+                raise ValueError("The saved full Reader optimizer rate differs from the configured rate.")
+            trial = {
+                "source_checkpoint": str(latest), "source_epoch": start_epoch, "source_step": step,
+                "source_checkpoint_sha256": sha256(latest.read_bytes()).hexdigest(),
+                "source_best_epoch": state["best_epoch"], "source_best_val_cer": state["best_cer"],
+                "source_learning_rate": source_lr, "learning_rate": resume_learning_rate,
+            }
+            # Loading the optimizer restores its original rate as well as its moments.
+            for group in optimizer.param_groups:
+                group["lr"] = resume_learning_rate
+        else:
+            trial = state.get("resume_trial")
+            best_epoch, best_cer = state["best_epoch"], state["best_cer"]
+            ensure_best_checkpoint(out_dir, state)
+            for older in epochs_on_drive[:-3]:
+                older.unlink()
         random.setstate(state["python_rng"])
         torch.set_rng_state(state["torch_rng"])
         if device.type == "cuda" and state["cuda_rng"]:
@@ -410,6 +442,9 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
     else:
         print(f"Full Reader on {device}. {len(sampler):,} sampled train words per epoch, "
               f"{len(val):,} validation words.", flush=True)
+    if trial is not None:
+        print(f"Lower-rate trial at {optimizer.param_groups[0]['lr']:g}. "
+              f"Original best validation CER {trial['source_best_val_cer']:.2%}.", flush=True)
     resumed_step = step
     for epoch in range(start_epoch + 1, epochs + 1):
         started = perf_counter()
@@ -443,7 +478,7 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
         state = {
             "identity": identity, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
             "epoch": epoch, "step": step, "best_epoch": best_epoch, "best_cer": best_cer,
-            "history": history, "resume_events": resume_events,
+            "history": history, "resume_events": resume_events, "resume_trial": trial,
             "python_rng": random.getstate(), "torch_rng": torch.get_rng_state(),
             "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
         }
@@ -476,6 +511,9 @@ def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resu
         "best_checkpoint": str(best_path), "checkpoint_sha256": sha256(best_path.read_bytes()).hexdigest(),
         "training_seconds": sum(item["seconds"] for item in history), "history": history,
     }
+    if trial is not None:
+        report["resume_trial"] = trial
+        report["trial_training_seconds"] = sum(item["seconds"] for item in history[trial["source_epoch"]:])
     atomic_json(out_dir / "reader_report.json", report)
     return report
 
@@ -493,6 +531,7 @@ def main():
     parser.add_argument("--epochs", type=int, help="Total full training epochs, including completed epochs")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--resume-checkpoint")
+    parser.add_argument("--resume-learning-rate", type=float, help="Lower Adam rate for a separate resume trial")
     args = parser.parse_args()
     cfg = load_config(args.config)
     if args.stage == "full":
@@ -502,11 +541,15 @@ def main():
         report = train_reader(
             args.root, args.manifest, args.val_manifest, cfg, args.out_dir, cfg["reader_train_seed"],
             args.resume_checkpoint, t5_dir=args.t5_dir, s2_dir=args.s2_dir, epochs=epochs, workers=args.workers,
+            resume_learning_rate=args.resume_learning_rate,
         )
         summary = {name: report[name] for name in (
             "device", "epochs_completed", "best_epoch", "best_val_cer", "validation_cer_passed",
             "validation_samples", "t03_gradient_passed", "resume_verified", "resume_events", "training_seconds",
         )}
+        if "resume_trial" in report:
+            summary["resume_trial"] = report["resume_trial"]
+            summary["trial_training_seconds"] = report["trial_training_seconds"]
         print(json.dumps(summary, indent=2))
         print(f"Full Reader report: {Path(args.out_dir) / 'reader_report.json'}")
         return

@@ -88,3 +88,32 @@ def test_full_reader_requires_passing_s2_and_matching_checkpoint(full_inputs, tm
     with pytest.raises(ValueError, match="checkpoint differs"):
         train_reader(*inputs, out, 44, t5_dir=t5, s2_dir=s2, epochs=1, workers=0, device="cpu")
     assert not out.exists()
+
+
+def test_lower_rate_trial_preserves_original_run_and_can_resume(full_inputs, tmp_path):
+    inputs, t5, s2 = full_inputs
+    original = tmp_path / "full"
+    trial = tmp_path / "lower-rate"
+    common = {"t5_dir": t5, "s2_dir": s2, "workers": 0, "device": "cpu"}
+    baseline = train_reader(*inputs, original, 44, epochs=1, **common)
+    source = original / "epoch-00001.pt"
+    original_hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in original.iterdir()}
+    with pytest.raises(ValueError, match="Checkpoint training settings"):
+        train_reader(*inputs, original, 44, source, epochs=2, resume_learning_rate=0.0003, **common)
+
+    report = train_reader(*inputs, trial, 44, source, epochs=2, resume_learning_rate=0.0003, **common)
+    checkpoint = trial / "epoch-00002.pt"
+    state = torch.load(checkpoint, weights_only=True)
+    assert report["best_epoch"] == state["epoch"] == 2
+    assert report["resume_trial"]["source_best_val_cer"] == baseline["best_val_cer"]
+    assert report["resume_trial"]["source_checkpoint_sha256"] == original_hashes[source.name]
+    assert state["optimizer"]["param_groups"][0]["lr"] == 0.0003
+    assert {int(item["step"]) for item in state["optimizer"]["state"].values()} == {8}
+
+    resumed = train_reader(*inputs, trial, 44, checkpoint, epochs=3, resume_learning_rate=0.0003, **common)
+    assert resumed["resume_trial"] == report["resume_trial"]
+    assert resumed["resume_events"][-1] == {"from_epoch": 2, "from_step": 8,
+                                           "continued_epoch": 3, "continued_step": 12}
+    assert resumed["best_val_cer"] == min(item["val_cer"] for item in resumed["history"][1:])
+    assert resumed["validation_cer_passed"] == (resumed["best_val_cer"] <= 0.20)
+    assert original_hashes == {path.name: sha256(path.read_bytes()).hexdigest() for path in original.iterdir()}

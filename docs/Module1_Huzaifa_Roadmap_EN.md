@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** K0 through M1-T5 have run and been verified on Colab. M1-T4 assigned 115,004 rows to 524 train, 66 validation and 65 test writers. Reader S2 passed with 1.44% fit CER and a passing frozen Reader gradient check. Full Reader training is ready for the Colab validation run. See [execution progress](PROGRESS.md).
+- **Execution status:** K0 through M1-T5 have run and been verified on Colab. M1-T4 assigned 115,004 rows to 524 train, 66 validation and 65 test writers. Reader S2 passed with 1.44% fit CER. Through 60 full Reader epochs, resume and the frozen gradient check passed, and best validation CER reached 20.29%. T6 requires at most 20% before T7. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 

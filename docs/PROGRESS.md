@@ -105,9 +105,20 @@
 
 ## M1-T6 · Full Reader training and resume
 
-**Status:** The full training cell is ready. Colab validation on real IAM is next.
+**Status:** Sixty full Reader epochs completed on Colab. Resume and the frozen gradient check passed. Best validation CER remains above the T6 target.
 
 - The Reader trains with the writer-capped sampler and evaluates every usable target in the writer-disjoint validation split. The default budget is 15 total epochs. The lowest validation CER selects the best checkpoint.
 - The cell starts epoch 1 in a separate process and reloads its model, optimizer, epoch and random states before continuing. Google Drive retains the latest three epoch checkpoints, `best.pt` and `reader_report.json` at `MyDrive/StyleScript/checkpoints/m1-t6-reader`.
 - Local verification passed 35 tests. A separate synthetic CLI run resumed from epoch 1 and optimizer step 10, reached 0% CER on 35 synthetic validation images, and passed the frozen Reader gradient check.
-- Check the real validation CER target of at most 20%, the resume evidence and the gradient result before T7.
+- **Colab evidence:** Best validation CER was **26.09%** at epoch 14 over 7,793 eligible validation words. Epoch 15 scored 26.59%. The target is at most 20%. Resume restored epoch 1 at optimizer step 164 and advanced to epoch 2 at step 328. The frozen gradient check passed.
+- **Continuation through epoch 30:** Best validation CER improved to **22.12%** at epoch 29. Epoch 30 scored 22.30%. Resume restored epoch 15 at step 2,460 and advanced to epoch 16 at step 2,624. The frozen gradient check passed again.
+- **Continuation through epoch 45:** Best validation CER improved to **20.87%** at epoch 45 over the same 7,793 validation words. Resume restored epoch 30 at optimizer step 4,920 and advanced to epoch 31 at step 5,084. The frozen gradient check passed. The 20% CER threshold is still open.
+- **Continuation through epoch 60:** Best validation CER was **20.29%** at epoch 47 over 7,793 validation words. Epoch 60 scored 20.68%. Resume restored epoch 45 at optimizer step 7,380 and advanced to epoch 46 at step 7,544. The frozen gradient check passed. The report still records `validation_cer_passed: false`.
+
+## M1-T6 · Lower learning rate resume trial
+
+**Status:** The separate Colab trial is ready. Real IAM validation remains pending.
+
+- Starts from the epoch 60 checkpoint at Adam step 9,840. Runs epochs 61–70 at learning rate 0.0003 and retains the optimizer history. The original run's best validation CER was 20.29%.
+- The notebook's **M1-T6 · Lower learning rate resume trial** cell saves its own checkpoints and report under `MyDrive/StyleScript/checkpoints/m1-t6-reader-low-lr`. Its best CER covers the trial epochs.
+- Check the trial's best validation CER against **≤20%**, along with resume and frozen-gradient evidence, before starting T7.
