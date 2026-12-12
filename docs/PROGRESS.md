@@ -2,13 +2,13 @@
 
 ## 2026-12-10 · K0 Colab bootstrap
 
-**Status:** The first Colab bootstrap and checkout are verified. Fresh-runtime archive reuse still needs evidence.
+**Status:** The first Colab bootstrap and checkout are verified. A fresh Colab GPU runtime in VS Code reused the Drive ZIP and extracted the IAM data successfully.
 
-- [Bootstrap notebook](../notebooks/00_colab_bootstrap.ipynb) checks GPU availability and mounts Drive. It saves or reuses the IAM ZIP under `DRIVE_DIR/datasets`, extracts the archive to `/content/iam`, sets `IAM_ROOT` and prints a bounded relative tree. The default `DRIVE_DIR` is `MyDrive/StyleScript`, with separate checkpoint and output folders.
+- [Module 1 notebook](../notebooks/01_module1.ipynb) starts with the K0 GPU check and Drive mount. It saves or reuses the IAM ZIP under `DRIVE_DIR/datasets`, extracts the archive to `/content/iam`, sets `IAM_ROOT` and prints a bounded relative tree. The default `DRIVE_DIR` is `MyDrive/StyleScript`, with separate checkpoint and output folders.
 - [Synthetic tests](../tests/test_colab_bootstrap.py) cover empty notebook outputs, Python compilation, archive and extraction reuse, interrupted downloads, unexpected ZIP paths, existing local data and bounded tree output.
 - Local `.\.venv\Scripts\pytest.exe -q`: **6 passed, 3 skipped**. The initial sandboxed run could not access Windows temporary directories. The same command passed when rerun with normal Windows file permissions.
 - **Colab evidence:** Tesla T4, initial ZIP download to `/content/drive/MyDrive/StyleScript/datasets/iam-handwriting-word-database.zip`, successful extraction to `/content/iam` and `IAM_ROOT=/content/iam`. Drive checkpoint and output directories were reported. Confirmed two TXT paths in the bounded tree: `words_new.txt` and `iam_words/words.txt`. The image directory preview showed `iam_words/words/`.
-- **Follow-up:** The project checkout was subsequently used for the M1-T1 inventory. Verify Drive ZIP reuse when running K0 in a fresh session.
+- **Follow-up:** The project checkout was used for the M1-T1 inventory. The VS Code Colab run below verified fresh-runtime archive reuse.
 
 ## 2026-12-10 · M1-T1 DATA-01 inventory
 
@@ -51,10 +51,34 @@
 
 ## 2026-12-10 · M1-T3 pre-split master manifest
 
-**Status:** Implemented and locally verified after Huzaifa's go-ahead. Real Colab manifest and rejection counts are pending.
+**Status:** Implemented, locally tested and verified on Colab. See the 12 December run evidence below.
 
 - [Manifest script](../data/build_manifest.py) uses the official labels, verified writer map and existing PNGs. It writes the eight SRS columns with portable paths, the unmodified label and a blank `split`. The script checks that PNGs decode and records unresolved or unreadable entries separately.
 - Target eligibility uses the exact lowercase ASCII and configured length rule. Other decodable rows remain reference-only. The counts report includes target letter and length frequencies and retained segmentation-status counts.
 - Local `.\.venv\Scripts\pytest.exe -q`: **19 passed, 3 skipped**. [Manifest tests](../tests/test_build_manifest.py) cover preservation, eligibility, CSV fields, duplicate IDs, missing inputs and unreadable PNGs.
-- **Huzaifa:** run M1-T3 in Colab using `official_ascii/words.txt` and `outputs/m1-t2/writer_map.csv`. Share the row, eligibility and rejection counts in `manifest_counts.json`. Keep all manifest artifacts in restricted Drive.
-- **Next:** verify real manifest counts and any exclusions, then proceed to M1-T4 writer splits and the test lock after approval.
+- **Colab inputs:** `official_ascii/words.txt` and `outputs/m1-t2/writer_map.csv`. Keep all manifest artifacts in restricted Drive.
+
+## 2026-12-12 · Single Module 1 notebook
+
+- Consolidated the tested K0 cells and the workflow from Huzaifa's Colab export into [`notebooks/01_module1.ipynb`](../notebooks/01_module1.ipynb). The completed audit cells reuse their Drive evidence. The final task cell runs M1-T3.
+- **VS Code evidence:** Tesla T4, all three Drive input checks `True`, cached IAM ZIP reused, local extraction complete and `IAM_ROOT=/content/iam`. The runtime restored the StyleScript checkout and both official metadata files.
+
+## 2026-12-12 · M1-T3 Colab verification
+
+**Status:** Colab manifest build complete. Counts verified from the saved notebook output.
+
+- The input contained **115,320 PNGs**. The manifest retains **115,318 rows** from **657 writers**, with **81,956 target-eligible** and **33,362 reference-only** rows.
+- **Two unreadable PNGs** were excluded and logged in `manifest_rejections.csv`. There were zero missing PNG IDs and zero malformed label rows.
+- The input, retained and excluded totals reconcile. Target-word counts by length sum to the eligible row count, and the per-letter total matches the number of characters implied by the length counts.
+- The Colab run saved `master_manifest.csv`, `manifest_counts.json` and `manifest_rejections.csv` under `MyDrive/StyleScript/outputs/m1-t3`. Keep these outputs in restricted Drive.
+- **Next:** M1-T4 uses the pre-split master to evaluate writer eligibility, create the deterministic writer-wise 80/10/10 split, run T01 checks and lock the test manifest once. Start after Huzaifa's go-ahead.
+
+## 2026-12-12 · M1-T4 writer split preparation
+
+**Status:** Implemented and locally verified. The real writer split and test lock await the first Colab run.
+
+- [Split script](../data/split_manifest.py) checks writer eligibility and uses the shared seed and largest-remainder rounding. It retains mixed-label reference rows and checks writer disjointness, split membership and distinct reference capacity before publishing.
+- Train and validation manifests are available separately. The test CSV and split-assigned master go under `locked_test/` in restricted Drive. The lock record stores the test CSV digest. The report records the SRS split hash, aggregate counts and T01 evidence. Reruns read the saved lock metadata and do not reopen the locked CSVs.
+- Local `.\.venv\Scripts\pytest.exe -q`: **24 passed, 3 skipped**. [Split tests](../tests/test_split_manifest.py) cover deterministic assignment, rounding, reference eligibility, missing files, writer overlap, digests and reuse of the lock.
+- **Huzaifa:** push the M1-T4 code, update the Colab checkout and run the M1-T4 cell in [the Module 1 notebook](../notebooks/01_module1.ipynb). It writes to `MyDrive/StyleScript/outputs/m1-t4`. Save the report output for verification.
+- **Next:** verify the real split counts and lock, set `split_hash` in shared `config.yaml`, then begin M1-T5 after approval. T5 will verify the dataset loader's actual reference sampling against T01.

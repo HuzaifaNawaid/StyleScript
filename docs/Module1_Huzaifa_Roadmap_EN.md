@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** K0 first-run verification, official-label coverage and the M1-T2 source A join are complete. All 115,320 PNGs have labels and writer IDs. Huzaifa confirmed 20/20 official captions. Zaid’s DATA-01 review remains open. M1-T3 is implemented and awaiting Colab output. See [execution progress](PROGRESS.md).
+- **Execution status:** K0 and fresh-runtime Drive reuse are verified. All 115,320 PNGs have official labels and verified writer IDs. Huzaifa confirmed 20/20 official captions. Zaid’s DATA-01 review remains open. M1-T3 is verified on Colab with 115,318 retained rows and two unreadable PNGs logged. M1-T4 is ready for its first Colab run. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 
@@ -41,7 +41,7 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 
 ### K0 · Colab bootstrap
 
-- **File:** `notebooks/00_colab_bootstrap.ipynb`. Save the notebook with empty outputs and null execution counts.
+- **File:** [`notebooks/01_module1.ipynb`](../notebooks/01_module1.ipynb). The first section is K0. The following sections restore the runtime, reproduce completed checks or reuse their Drive outputs, and run the pending Module 1 task. Save the repository copy with empty outputs and null execution counts.
 - **Agent:** add cells for GPU verification and Drive mount. Use the public StyleScript checkout supplied by Huzaifa, with the clone/pull workflow to be confirmed when Git is discussed. Read the Kaggle API credential at runtime from Colab Secrets. Reuse the Drive ZIP if present. On Huzaifa’s run, download it when absent and extract to the VM at `/content/iam`. Export `IAM_ROOT` and print the relative tree by directory depth. Keep the large collection of extracted files on the VM and the ZIP, checkpoints and outputs on restricted Drive.
 - **Huzaifa:** select the GPU runtime, provide the checkout and Drive directory, add the credential in Colab Secrets, and run the notebook. Share the GPU, extraction and tree output without credentials. Clear notebook outputs before saving a shareable copy.
 - **Checks and exit:** inspect notebook metadata locally. Verify in Colab that the checkout, GPU, archive and `IAM_ROOT` are usable, and demonstrate that a fresh runtime can reuse the archive.
@@ -69,9 +69,9 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 
 ### M1-T4 · Writer splits, T01 and lock
 
-- **Files and API:** `data/split_manifest.py`, `tests/test_data.py`, final master and three split CSVs, digest record and training-writer index. Use `split_by_writer(...)` and `python -m data.split_manifest --root ROOT --config CONFIG --manifest FILE --out-dir OUT`.
+- **Files and API:** `data/split_manifest.py`, `tests/test_split_manifest.py`, final master and three split CSVs, digest record and training-writer index. Use `split_by_writer(...)` and `python -m data.split_manifest --root ROOT --config CONFIG --manifest FILE --out-dir OUT`.
 - **Agent:** apply SRS §7.4 eligibility, seeded ordering and 80/10/10 writer allocation. Include mixed-label reference-only rows. Use the stable serialization and SHA-256 procedure in §6.4. Set the shared `split_hash` to the derived split digest. Save the sorted training-writer index and the test manifest’s individual digest. Keep real manifests and lock records in restricted storage.
-- **Huzaifa:** run Colab creation-time integrity checks, record the lock, and hand Amaanullah the training index. Amaanullah owns the Writer Check holdout within IAM training. Keep the regular validation and test class space separate from training labels.
+- **Huzaifa:** run the M1-T4 notebook cell and return `split_report.json` or save its notebook output. Record the actual `split_hash` in the shared config after verifying the report. Hand Amaanullah the training index for the Writer Check holdout. Keep the test CSV and split-assigned master in restricted `locked_test/` storage until P5.
 - **Checks and exit:** deterministic and disjoint synthetic splits pass T01. Verify split membership, writer groups and that ten distinct same-writer references can exclude the target. T5 adds item-level T01 tests. Creation-time checks establish the lock. After creation, verify test content only during the authorized P5 window.
 
 ### M1-T5 · Preprocessing, dataset and loader (DATA-03)
@@ -127,3 +127,6 @@ The commands below specify the planned CLI interfaces. When a card is implemente
 | 2026-12-10 | Official metadata and writer join | Recorded the Colab extraction. Added source A writer coverage and the label-audit check for both documented word layouts. |
 | 2026-12-10 | Official join evidence and M1-T3 handoff | Verified full official label coverage and the 657-writer source A join. Recorded the remaining DATA-01 visual review and reviewer sign-off. |
 | 2026-12-10 | M1-T3 and visual review | Recorded Huzaifa’s 20/20 caption check and implemented the pre-split manifest, exclusion and count outputs. |
+| 2026-12-12 | Single notebook and VS Code setup | Consolidated the tested K0 helpers and working Colab cells. Added the Drive input checks and the pending M1-T3 cell. |
+| 2026-12-12 | Colab verification | Verified Drive archive reuse in VS Code and the M1-T3 manifest counts. Recorded the two unreadable PNG exclusions. |
+| 2026-12-12 | M1-T4 implementation | Added writer eligibility, deterministic allocation, T01 creation checks, split digests and the P5 lock. Added the Colab cell. |

@@ -3,7 +3,7 @@
 Owner: Huzaifa (Module 1).
 
 - `master_manifest.csv`: word_id, image_path, form_id, writer_id, text, text_len, is_target_eligible, split
-- `manifest_train.csv`, `manifest_val.csv`, `manifest_test.csv` + hashes (test manifest is LOCKED once created)
+- `manifest_train.csv`, `manifest_val.csv` and `locked_test/manifest_test.csv` with recorded hashes
 - `writer_map.csv`: word, form, writer
 - Kaggle supplies the IAM archive. Extract it to `/content/iam` in Colab and use `--root` or `IAM_ROOT` for data scripts. Keep the archive, IAM manifests and derived artifacts in restricted storage as described in the [SRS](../docs/StyleScript_SRS_v2_0.md).
 
@@ -25,3 +25,13 @@ python -m data.build_manifest --root ROOT --config config.yaml --labels official
 ```
 
 The command saves `master_manifest.csv`, `manifest_rejections.csv` and `manifest_counts.json` in the restricted output folder. It leaves all `split` values empty for M1-T4.
+
+## Create the writer-wise split and test lock
+
+```text
+python -m data.split_manifest --root ROOT --config config.yaml --manifest PRESPLIT_MASTER --out-dir SPLIT_DIR
+```
+
+Use the M1-T3 master as input. The split command checks thresholds and T01, writes train and validation manifests, and puts the test manifest and split-assigned master in `locked_test/`. The same-input rerun uses the stored report and lock metadata without reading the locked CSVs. `writer_exclusions.csv` records exclusion reasons. `training_writer_index.json` maps the sorted training writer IDs to contiguous indices.
+
+Review the aggregate `split_report.json` and record its `split_hash` in the shared config. Use the train and validation CSVs for development. Keep the test CSV and split-assigned master in restricted storage until the authorized P5 evaluation.

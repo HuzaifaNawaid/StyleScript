@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import pytest
 
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "00_colab_bootstrap.ipynb"
+NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "01_module1.ipynb"
 
 
 @pytest.fixture
@@ -24,11 +24,40 @@ def archive_helpers(notebook):
 def test_notebook_has_runnable_cells_without_saved_outputs(notebook):
     assert notebook["nbformat"] == 4
     assert notebook["metadata"]["accelerator"] == "GPU"
+    cell_ids = [cell["id"] for cell in notebook["cells"]]
+    assert len(cell_ids) == len(set(cell_ids))
+    assert {"gpu-drive", "checkout", "official-ascii", "master-manifest", "writer-splits"} <= set(cell_ids)
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
             assert cell["outputs"] == []
             assert cell["execution_count"] is None
             compile("".join(cell["source"]), f"{NOTEBOOK.name}:{cell['id']}", "exec")
+
+
+def test_notebook_reuses_completed_drive_outputs(notebook, tmp_path):
+    helpers = next(cell for cell in notebook["cells"] if cell["id"] == "cli-helpers")
+    project = tmp_path / "checkout"
+    iam = tmp_path / "iam"
+    namespace = {"PROJECT_DIR": project, "IAM_DIR": iam}
+    exec(compile("".join(helpers["source"]), NOTEBOOK.name, "exec"), namespace)
+    calls = []
+
+    def record_command(arguments, *, cwd):
+        calls.append((arguments[1:], cwd))
+
+    namespace["run_command"] = record_command
+    report = tmp_path / "writer_mapping_report.json"
+    mapping = tmp_path / "writer_map.csv"
+    report.touch()
+    mapping.touch()
+
+    namespace["run_iam"]("data.build_writer_map", reuse=(report, mapping))
+    assert calls == []
+
+    namespace["run_iam"]("data.build_writer_map", reuse=(report, tmp_path / "missing.csv"))
+    assert calls == [
+        (["-m", "data.build_writer_map", "--root", str(iam), "--config", "config.yaml"], project)
+    ]
 
 
 def test_archive_is_downloaded_once_and_extraction_reused(tmp_path, archive_helpers):
