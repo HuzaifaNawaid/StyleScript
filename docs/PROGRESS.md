@@ -96,8 +96,18 @@
 
 ## M1-T6 · Reader S2 smoke test
 
-**Status:** S2 is implemented and locally verified. The real IAM smoke test is next on Colab.
+**Status:** The real IAM Reader S2 smoke test and frozen gradient check passed on Colab.
 
 - The CNN+CTC Reader uses 200 seeded training images selected after the verified T5 ink audit. S2 scores corpus CER on those same images. The smoke threshold is at most 2%. The gradient check uses the saved frozen Reader and verifies finite, nonzero gradients to its input.
 - Local verification passed 33 tests. The end-to-end run on 200 synthetic images reached 0% fit CER and passed the frozen Reader gradient check. The Reader favors CTC blank in white columns without nearby ink to limit padding artifacts.
+- **Colab evidence:** The Reader fit 200 eligible IAM training images on CUDA. At epoch 38, fit CER reached **1.44%** (12 character edits over 834 reference characters), below the 2% threshold. The frozen Reader input-gradient check also passed.
 - The **M1-T6 · Reader S2 smoke test** notebook cell saves `s2_report.json` and `s2_best.pt` under `MyDrive/StyleScript/outputs/m1-t6-s2`. Review the real IAM S2 and gradient results before starting full validation training.
+
+## M1-T6 · Full Reader training and resume
+
+**Status:** The full training cell is ready. Colab validation on real IAM is next.
+
+- The Reader trains with the writer-capped sampler and evaluates every usable target in the writer-disjoint validation split. The default budget is 15 total epochs. The lowest validation CER selects the best checkpoint.
+- The cell starts epoch 1 in a separate process and reloads its model, optimizer, epoch and random states before continuing. Google Drive retains the latest three epoch checkpoints, `best.pt` and `reader_report.json` at `MyDrive/StyleScript/checkpoints/m1-t6-reader`.
+- Local verification passed 35 tests. A separate synthetic CLI run resumed from epoch 1 and optimizer step 10, reached 0% CER on 35 synthetic validation images, and passed the frozen Reader gradient check.
+- Check the real validation CER target of at most 20%, the resume evidence and the gradient result before T7.

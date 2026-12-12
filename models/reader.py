@@ -1,17 +1,19 @@
-"""CNN+CTC Reader Check and the 200-word S2 smoke test."""
+"""CNN+CTC Reader Check, S2 smoke test and full Reader training."""
 
 import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+from pickle import UnpicklingError
 import random
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
 import torch
 from torch import nn
+from torch.utils.data import DataLoader, Dataset
 
-from data.loader import IAMWordDataset, iam_root, load_config
+from data.loader import IAMWordDataset, WriterEpochSampler, iam_root, load_config
 from data.smoke_loader import atomic_json, development_split
 from evaluation.metrics import corpus_character_counts
 
@@ -100,10 +102,9 @@ def decode_ctc(log_probs):
     ]
 
 
-def select_s2_targets(root, manifest, cfg, t5_dir):
+def reader_data(root, train_manifest, val_manifest, cfg, t5_dir):
     root = iam_root(root)
-    manifest = Path(manifest)
-    _, split_hash = development_split(manifest, manifest.with_name("manifest_val.csv"), cfg)
+    manifests, split_hash = development_split(train_manifest, val_manifest, cfg)
     t5_dir = Path(t5_dir)
     s1 = json.loads((t5_dir / "loader_report.json").read_text(encoding="utf-8"))
     audit_bytes = (t5_dir / "ink_audit.json").read_bytes()
@@ -114,9 +115,17 @@ def select_s2_targets(root, manifest, cfg, t5_dir):
         or audit["counts"] != s1["ink_audit"]
     ):
         raise ValueError("Use a passing T5 report and ink audit for this IAM root and split.")
+    return root, manifests, split_hash, audit, sha256(audit_bytes).hexdigest()
+
+
+def select_s2_targets(root, manifest, cfg, t5_dir):
+    manifest = Path(manifest)
+    root, manifests, split_hash, audit, audit_hash = reader_data(
+        root, manifest, manifest.with_name("manifest_val.csv"), cfg, t5_dir,
+    )
     seed = cfg["reader_s2_seed"]
     dataset = IAMWordDataset(
-        manifest, "train", cfg, root=root, seed=seed, invalid_ids=audit["exclusions"]["train"],
+        manifests["train"], "train", cfg, root=root, seed=seed, invalid_ids=audit["exclusions"]["train"],
     )
     if len(dataset) < S2_SAMPLE_COUNT:
         raise ValueError(f"S2 requires {S2_SAMPLE_COUNT} eligible training images, found {len(dataset)}.")
@@ -124,7 +133,7 @@ def select_s2_targets(root, manifest, cfg, t5_dir):
     words = [dataset.targets[index] for index in indices]
     images, ids, lengths = zip(*(dataset.target_item(index) for index in indices))
     inputs = torch.stack(images), torch.stack(ids), torch.tensor(lengths, dtype=torch.long)
-    return words, inputs, split_hash, sha256(audit_bytes).hexdigest()
+    return words, inputs, split_hash, audit_hash
 
 
 @torch.no_grad()
@@ -150,7 +159,7 @@ def check_frozen_gradient(model, images, ids, lengths):
             "input_gradient_norm": norm if finite else None}
 
 
-def save_smoke_checkpoint(path, state):
+def save_reader_checkpoint(path, state):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temp = Path(stream.name)
     try:
@@ -224,7 +233,7 @@ def run_s2(root, manifest, cfg, t5_dir, out_dir, *, device=None):
         if score <= target:
             break
 
-    save_smoke_checkpoint(checkpoint_path, {
+    save_reader_checkpoint(checkpoint_path, {
         "model": best_state, "settings": identity, "epoch": best_epoch, "fit_cer": best,
     })
     frozen = load_frozen_reader(checkpoint_path, device, bind_loss=False)
@@ -251,15 +260,257 @@ def run_s2(root, manifest, cfg, t5_dir, out_dir, *, device=None):
     return report
 
 
+class ReaderTargets(Dataset):
+    """Read the target image and its text without decoding ten reference crops."""
+
+    def __init__(self, dataset):
+        self.dataset = dataset
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, key):
+        return self.dataset.target_item(key)
+
+
+def verified_s2(s2_dir, cfg, split_hash, audit_hash):
+    s2_dir = Path(s2_dir)
+    report = json.loads((s2_dir / "s2_report.json").read_text(encoding="utf-8"))
+    settings = report["settings"]
+    if (
+        settings["split_hash"] != split_hash or settings["ink_audit_sha256"] != audit_hash
+        or report["fit_words"] != S2_SAMPLE_COUNT or len(set(settings["word_ids"])) != S2_SAMPLE_COUNT
+        or not report["s2_cer_passed"] or not report["t03_gradient_passed"]
+        or report["fit_cer"] > cfg["reader_s2_cer_target"]
+    ):
+        raise ValueError("Use the verified, passing S2 report for this T4 split and T5 audit.")
+    digest = sha256((s2_dir / "s2_best.pt").read_bytes()).hexdigest()
+    if digest != report["checkpoint_sha256"]:
+        raise ValueError("The S2 checkpoint differs from its verified report.")
+    return digest
+
+
+@torch.no_grad()
+def evaluate_validation(model, loader, words, device):
+    model.eval()
+    predictions = [
+        prediction for images, _, _ in loader
+        for prediction in decode_ctc(model(images.to(device, non_blocking=True))[0])
+    ]
+    if len(predictions) != len(words):
+        raise ValueError("Reader validation must score every eligible validation image once.")
+    edits, characters = corpus_character_counts(
+        (word.text, prediction) for word, prediction in zip(words, predictions)
+    )
+    pairs = [
+        {"word_id": word.word_id, "reference": word.text, "prediction": prediction}
+        for word, prediction in zip(words, predictions)
+    ]
+    return {
+        "val_cer": edits / characters, "character_edits": edits, "reference_characters": characters,
+        "validation_samples": len(words), "examples": pairs[:12],
+        "failure_examples": [pair for pair in pairs if pair["reference"] != pair["prediction"]][:12],
+    }
+
+
+def ensure_best_checkpoint(out_dir, latest_state):
+    """Repair a best-checkpoint write interrupted after the epoch checkpoint was saved."""
+    best_path = out_dir / "best.pt"
+    best_epoch = latest_state["best_epoch"]
+    if best_path.is_file():
+        try:
+            best = torch.load(best_path, map_location="cpu", weights_only=True)
+        except (OSError, RuntimeError, EOFError, UnpicklingError, IndexError):
+            best = None
+        if isinstance(best, dict) and best.get("identity") == latest_state["identity"] and best.get("epoch") == best_epoch:
+            return best_path
+    if latest_state["epoch"] == best_epoch:
+        best = latest_state
+    else:
+        source = out_dir / f"epoch-{best_epoch:05d}.pt"
+        if not source.is_file():
+            raise FileNotFoundError(f"Restore the full Reader's epoch {best_epoch} best checkpoint.")
+        best = torch.load(source, map_location="cpu", weights_only=True)
+        if best["identity"] != latest_state["identity"] or best["epoch"] != best_epoch:
+            raise ValueError("The alternate best Reader checkpoint belongs to another run.")
+    save_reader_checkpoint(best_path, best)
+    return best_path
+
+
+def train_reader(root, train_manifest, val_manifest, config, out_dir, seed, resume_checkpoint=None, *,
+                 t5_dir, s2_dir, epochs=15, workers=2, device=None):
+    """Fit on real train images, select by validation CER and resume at epoch boundaries."""
+    cfg = config if isinstance(config, dict) else load_config(config)
+    root, manifests, split_hash, audit, audit_hash = reader_data(
+        root, train_manifest, val_manifest, cfg, t5_dir,
+    )
+    s2_digest = verified_s2(s2_dir, cfg, split_hash, audit_hash)
+    batch_size, lr = cfg["reader_train_batch_size"], cfg["reader_train_lr"]
+    target, cap = cfg["reader_val_cer_target"], cfg["targets_per_writer_epoch"]
+    if min(batch_size, epochs, cap) < 1 or workers < 0 or not lr > 0 or not 0 <= target <= 1:
+        raise ValueError("Check full Reader batch size, epochs, worker count, learning rate and CER target.")
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    random.seed(seed)
+    torch.manual_seed(seed)
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    train = IAMWordDataset(
+        manifests["train"], "train", cfg, train=True, seed=seed, root=root,
+        invalid_ids=audit["exclusions"]["train"],
+    )
+    val = IAMWordDataset(
+        manifests["val"], "val", cfg, root=root, invalid_ids=audit["exclusions"]["val"],
+    )
+    if train.writers & val.writers:
+        raise ValueError("Reader train and validation writers must be disjoint.")
+    sampler = WriterEpochSampler(train, cap, seed)
+    worker_rng = torch.Generator()
+    loader_options = {"batch_size": batch_size, "num_workers": workers, "pin_memory": device.type == "cuda"}
+    train_loader = DataLoader(ReaderTargets(train), sampler=sampler, generator=worker_rng, **loader_options)
+    val_loader = DataLoader(
+        ReaderTargets(val), generator=torch.Generator().manual_seed(seed), **loader_options,
+    )
+    identity = {
+        "split_hash": split_hash, "ink_audit_sha256": audit_hash, "s2_checkpoint_sha256": s2_digest,
+        "seed": seed, "config": {**cfg, "split_hash": split_hash},
+    }
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    epochs_on_drive = sorted(out_dir.glob("epoch-*.pt"))
+    if epochs_on_drive:
+        latest = epochs_on_drive[-1]
+        if resume_checkpoint is None or Path(resume_checkpoint).resolve() != latest.resolve():
+            raise ValueError(f"Resume from the latest full Reader checkpoint: {latest}")
+    elif resume_checkpoint is not None or (out_dir / "best.pt").exists():
+        raise ValueError("Use the full Reader folder with its latest epoch checkpoint.")
+
+    model = Reader().to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    start_epoch, step, best_epoch, best_cer = 0, 0, 0, float("inf")
+    history, resume_events = [], []
+    if epochs_on_drive:
+        state = torch.load(latest, map_location="cpu", weights_only=True)
+        if state["identity"] != identity:
+            raise ValueError("Checkpoint training settings, S2 evidence or split differ from this run.")
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        start_epoch, step = state["epoch"], state["step"]
+        best_epoch, best_cer = state["best_epoch"], state["best_cer"]
+        history, resume_events = state["history"], state["resume_events"]
+        if step < 1 or not optimizer.state:
+            raise ValueError("The full Reader checkpoint has no saved optimizer updates.")
+        ensure_best_checkpoint(out_dir, state)
+        for older in epochs_on_drive[:-3]:
+            older.unlink()
+        random.setstate(state["python_rng"])
+        torch.set_rng_state(state["torch_rng"])
+        if device.type == "cuda" and state["cuda_rng"]:
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
+        print(f"Resumed full Reader from epoch {start_epoch}, optimizer step {step}.", flush=True)
+    else:
+        print(f"Full Reader on {device}. {len(sampler):,} sampled train words per epoch, "
+              f"{len(val):,} validation words.", flush=True)
+    resumed_step = step
+    for epoch in range(start_epoch + 1, epochs + 1):
+        started = perf_counter()
+        sampler.set_epoch(epoch - 1)
+        worker_rng.manual_seed(seed + epoch)
+        model.train()
+        loss_sum, samples = 0.0, 0
+        for images, ids, lengths in train_loader:
+            optimizer.zero_grad(set_to_none=True)
+            loss = model.reader_loss(
+                images.to(device, non_blocking=True), ids.to(device, non_blocking=True), lengths,
+            )
+            if not torch.isfinite(loss):
+                raise RuntimeError(f"Reader loss became nonfinite at epoch {epoch}, step {step}.")
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 5.0, error_if_nonfinite=True)
+            optimizer.step()
+            step += 1
+            loss_sum += float(loss.detach()) * len(images)
+            samples += len(images)
+
+        scores = evaluate_validation(model, val_loader, val.targets, device)
+        improved = scores["val_cer"] < best_cer
+        if improved:
+            best_epoch, best_cer = epoch, scores["val_cer"]
+        if start_epoch and epoch == start_epoch + 1:
+            resume_events.append({"from_epoch": start_epoch, "from_step": resumed_step,
+                                  "continued_epoch": epoch, "continued_step": step})
+        history.append({"epoch": epoch, "step": step, "train_loss": loss_sum / samples,
+                        "train_samples": samples, "seconds": perf_counter() - started, **scores})
+        state = {
+            "identity": identity, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+            "epoch": epoch, "step": step, "best_epoch": best_epoch, "best_cer": best_cer,
+            "history": history, "resume_events": resume_events,
+            "python_rng": random.getstate(), "torch_rng": torch.get_rng_state(),
+            "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
+        }
+        checkpoint = out_dir / f"epoch-{epoch:05d}.pt"
+        save_reader_checkpoint(checkpoint, state)
+        if improved:
+            save_reader_checkpoint(out_dir / "best.pt", state)
+        for older in sorted(out_dir.glob("epoch-*.pt"))[:-3]:
+            older.unlink()
+        print(f"Epoch {epoch:03d} | step {step} | train CTC loss {loss_sum / samples:.4f} | "
+              f"validation CER {scores['val_cer']:.2%} | best {best_cer:.2%}", flush=True)
+
+    best_path = ensure_best_checkpoint(out_dir, state)
+    frozen = load_frozen_reader(best_path, device, bind_loss=False)
+    probe = DataLoader(
+        ReaderTargets(val), batch_size=4, generator=torch.Generator().manual_seed(seed),
+    )
+    images, ids, lengths = next(iter(probe))
+    gradient = check_frozen_gradient(frozen, images.to(device), ids, lengths)
+    best_result = history[best_epoch - 1]
+    report = {
+        "split_hash": split_hash, "device": str(device), "seed": seed,
+        "epochs_completed": len(history), "best_epoch": best_epoch, "best_val_cer": best_cer,
+        "validation_cer_target": target, "validation_cer_passed": best_cer <= target,
+        "character_edits": best_result["character_edits"],
+        "reference_characters": best_result["reference_characters"],
+        "validation_samples": best_result["validation_samples"],
+        "train_samples_per_epoch": len(sampler), "t03_gradient_passed": gradient["passed"], "t03": gradient,
+        "resume_verified": bool(resume_events), "resume_events": resume_events,
+        "best_checkpoint": str(best_path), "checkpoint_sha256": sha256(best_path.read_bytes()).hexdigest(),
+        "training_seconds": sum(item["seconds"] for item in history), "history": history,
+    }
+    atomic_json(out_dir / "reader_report.json", report)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", choices=("s2", "full"), default="s2")
     parser.add_argument("--root")
     parser.add_argument("--config", required=True)
     parser.add_argument("--manifest", required=True, help="T4 manifest_train.csv")
     parser.add_argument("--t5-dir", required=True, help="Directory with the passing S1 report and ink audit")
     parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--val-manifest", help="Required for full training")
+    parser.add_argument("--s2-dir", help="Directory with the verified S2 report and checkpoint")
+    parser.add_argument("--epochs", type=int, help="Total full training epochs, including completed epochs")
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--resume-checkpoint")
     args = parser.parse_args()
-    report = run_s2(args.root, args.manifest, load_config(args.config), args.t5_dir, args.out_dir)
+    cfg = load_config(args.config)
+    if args.stage == "full":
+        if not args.val_manifest or not args.s2_dir:
+            parser.error("full training requires --val-manifest and --s2-dir")
+        epochs = cfg["reader_train_epochs"] if args.epochs is None else args.epochs
+        report = train_reader(
+            args.root, args.manifest, args.val_manifest, cfg, args.out_dir, cfg["reader_train_seed"],
+            args.resume_checkpoint, t5_dir=args.t5_dir, s2_dir=args.s2_dir, epochs=epochs, workers=args.workers,
+        )
+        summary = {name: report[name] for name in (
+            "device", "epochs_completed", "best_epoch", "best_val_cer", "validation_cer_passed",
+            "validation_samples", "t03_gradient_passed", "resume_verified", "resume_events", "training_seconds",
+        )}
+        print(json.dumps(summary, indent=2))
+        print(f"Full Reader report: {Path(args.out_dir) / 'reader_report.json'}")
+        return
+    report = run_s2(args.root, args.manifest, cfg, args.t5_dir, args.out_dir)
     summary = {name: report[name] for name in (
         "device", "fit_words", "epochs_run", "best_epoch", "fit_cer", "character_edits",
         "reference_characters", "s2_cer_passed", "t03_gradient_passed", "elapsed_seconds",

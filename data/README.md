@@ -55,3 +55,16 @@ python -m models.reader --root ROOT --config config.yaml --manifest SPLIT_DIR/ma
 ```
 
 S2 fits 200 seeded eligible training words and measures corpus CER on those same images. The smoke target is at most 2% fit CER. `s2_report.json` also records whether finite, nonzero gradients reached the input of the frozen Reader. The S2 checkpoint and report are saved together. Review both checks before beginning full Reader training.
+
+## M1-T6 full Reader training
+
+Run **M1-T6 · Full Reader training and resume** after the verified S2 result and a Colab checkout update. The Reader starts with fresh weights, learns words from the train split using the writer-capped sampler, and scores every usable validation target each epoch. If it reads `cot` for `cat`, count one character edit out of three. Validation CER is the total number of character edits divided by the total reference characters across the validation split.
+
+The cell runs epoch 1 in one process, then starts a second process from the saved epoch checkpoint. It keeps the latest three epochs and the lowest-validation-CER `best.pt` in `MyDrive/StyleScript/checkpoints/m1-t6-reader`. After a runtime interruption, restore Drive and IAM, then run the same full training cell to resume. The default budget is 15 total epochs.
+
+```text
+python -m models.reader --stage full --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --val-manifest SPLIT_DIR/manifest_val.csv --t5-dir S1_DIR --s2-dir S2_DIR --out-dir READER_DIR --epochs 1
+python -m models.reader --stage full --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --val-manifest SPLIT_DIR/manifest_val.csv --t5-dir S1_DIR --s2-dir S2_DIR --out-dir READER_DIR --resume-checkpoint READER_DIR/epoch-00001.pt
+```
+
+Review `best_val_cer`, `validation_cer_passed`, `resume_verified` and `t03_gradient_passed` in the report before T7. The validation CER target is at most 20%. Use `load_frozen_reader(best_checkpoint, device=...)` to load the best model for downstream integration.

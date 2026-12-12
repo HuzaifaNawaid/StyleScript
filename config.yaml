@@ -21,5 +21,11 @@ reader_s2_batch_size: 32
 reader_s2_max_epochs: 150
 reader_s2_lr: 0.001
 reader_s2_cer_target: 0.02
+# Module 1 Reader full training
+reader_train_seed: 44
+reader_train_batch_size: 64
+reader_train_epochs: 15
+reader_train_lr: 0.001
+reader_val_cer_target: 0.20
 # Other modules add: style_dim, emb_dim, noise_dim, lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir
