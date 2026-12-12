@@ -26,7 +26,10 @@ def test_notebook_has_runnable_cells(notebook):
     assert notebook["metadata"]["accelerator"] == "GPU"
     cell_ids = [cell["id"] for cell in notebook["cells"]]
     assert len(cell_ids) == len(set(cell_ids))
-    assert {"gpu-drive", "checkout", "official-ascii", "master-manifest", "writer-splits", "m1-t5-loader"} <= set(cell_ids)
+    assert {
+        "gpu-drive", "checkout", "official-ascii", "master-manifest",
+        "writer-splits", "m1-t5-loader", "m1-t6-s2-reader",
+    } <= set(cell_ids)
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
             compile("".join(cell["source"]), f"{NOTEBOOK.name}:{cell['id']}", "exec")

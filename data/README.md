@@ -45,3 +45,13 @@ python -m data.smoke_loader --root ROOT --config config.yaml --manifest SPLIT_DI
 ```
 
 The audit checks the saved train and validation CSV digests, counts blank or unreadable images, and uses valid images for the dataset. `loader_report.json` records S1, item-level T01, and measured loading throughput. Review `s1_preview.png` and `long_words_preview.png` for legibility at the model's 32 × 128 resolution. The first run scans both unlocked splits. Later runs reuse the ink audit for the same IAM root and split.
+
+## M1-T6 Reader S2 smoke test
+
+After the verified S1 run, use the existing checkout cell to update the Colab code. Then run **M1-T6 · Reader S2 smoke test** in the Module 1 notebook. The CLI takes the T4 training CSV and the directory containing the passing T5 report and ink audit.
+
+```text
+python -m models.reader --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --t5-dir S1_DIR --out-dir S2_DIR
+```
+
+S2 fits 200 seeded eligible training words and measures corpus CER on those same images. The smoke target is at most 2% fit CER. `s2_report.json` also records whether finite, nonzero gradients reached the input of the frozen Reader. The S2 checkpoint and report are saved together. Review both checks before beginning full Reader training.

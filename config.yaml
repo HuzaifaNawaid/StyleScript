@@ -15,5 +15,11 @@ aug_shear: 0.08
 aug_brightness_contrast: 0.10
 ink_margin: 2
 targets_per_writer_epoch: 20
+# Module 1 Reader S2
+reader_s2_seed: 43
+reader_s2_batch_size: 32
+reader_s2_max_epochs: 150
+reader_s2_lr: 0.001
+reader_s2_cer_target: 0.02
 # Other modules add: style_dim, emb_dim, noise_dim, lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir

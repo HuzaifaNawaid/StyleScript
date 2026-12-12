@@ -85,8 +85,19 @@
 
 ## M1-T5 · Preprocessing and S1 loader
 
-**Status:** Implemented and locally verified. The real IAM S1 run and legibility review are next.
+**Status:** M1-T5 verified on Colab. S1, item-level T01 and the visual check passed.
 
 - The loader checks the T4 train and validation digests, audits blank or unreadable crops, and samples ten distinct references from the same writer and split. Targets use the verified training-writer index when applicable. Evaluation keeps augmentation off and preserves absent writer indices.
 - The notebook has one T5 run cell. It saves the 32-sample preview, the 20-long-word preview and the loader report in `MyDrive/StyleScript/outputs/m1-t5`.
 - Local verification passed all 29 tests. A separate synthetic CLI run with two data-loader workers passed S1 and item-level T01 and saved both preview grids.
+- **Colab evidence:** The T5 notebook cell ran from checkout `82208e3` and recorded the existing T4 split hash. It checked 94,692 train and 10,986 validation crops and excluded 109 train and 14 validation blanks. With two workers, the 256-sample CUDA loader benchmark measured **60.6 samples/second**. The training sampler yields 10,480 samples per epoch.
+- **Visual review:** Reviewed the 32-word preview and the 20 long-word samples at the T5 canvas size. The long words generally remained readable. `research` and `sometimes` were harder to read. The sample showed no recurring crop or clipping issue that warrants changing the canvas before S2.
+- **Next:** M1-T6 starts with the Reader S2 smoke test on 200 eligible real training words.
+
+## M1-T6 · Reader S2 smoke test
+
+**Status:** S2 is implemented and locally verified. The real IAM smoke test is next on Colab.
+
+- The CNN+CTC Reader uses 200 seeded training images selected after the verified T5 ink audit. S2 scores corpus CER on those same images. The smoke threshold is at most 2%. The gradient check uses the saved frozen Reader and verifies finite, nonzero gradients to its input.
+- Local verification passed 33 tests. The end-to-end run on 200 synthetic images reached 0% fit CER and passed the frozen Reader gradient check. The Reader favors CTC blank in white columns without nearby ink to limit padding artifacts.
+- The **M1-T6 · Reader S2 smoke test** notebook cell saves `s2_report.json` and `s2_best.pt` under `MyDrive/StyleScript/outputs/m1-t6-s2`. Review the real IAM S2 and gradient results before starting full validation training.
