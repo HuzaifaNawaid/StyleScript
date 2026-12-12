@@ -86,3 +86,28 @@ The default text produces a preview with all three fonts. For a specific compari
 ```text
 python -m baseline.render_font --config config.yaml --fonts-dir FONT_DIR --out-dir T7_DIR --seed 43 --download-default-fonts
 ```
+
+## M1-T8 transcription scoring dry run
+
+Update the Colab checkout and run **M1-T8 · Transcription scoring dry run**. It builds a reader bundle with nine synthetic images and scores simulated replies. The demo distinguishes a submitted blank from an omitted reading and reports corpus CER, WER, sample counts and 95% intervals. Its files go to `MyDrive/StyleScript/outputs/m1-t8-demo`.
+
+```text
+python -m evaluation.demo_transcriptions --config config.yaml --out-dir DEMO_DIR --seed 43
+```
+
+## Prepare and score the P5 transcription study
+
+Before T4's locked test manifest is opened for P5, record the frozen Generator checkpoint and a UTF-8 text list of 200 intended words, one eligible lowercase word per line. The protocol JSON records `authorized_by` (Huzaifa), `checkpoint_id`, `split_hash`, `seed`, `per_source` (200), `intended_texts_sha256`, `iam_selection` (`sorted-word-id-seeded-by-source-v1`), `ev02_generated_cer_target` (0.30), `bootstrap_seed` and `bootstrap_resamples`. Use the locked inputs during the authorized P5 window. The scorer bootstraps items for EV-02 and writers for EV-03.
+
+```text
+python -m evaluation.prepare_transcriptions --config config.yaml --root ROOT --protocol PROTOCOL_JSON --intended-texts WORDS_TXT --lock SPLIT_DIR/test_manifest_lock.json --train-manifest SPLIT_DIR/manifest_train.csv --plan-generated PRIVATE_PLAN_CSV
+```
+
+The plan verifies the lock digest and assigns ten same-writer references to each intended word. Generate word images with the frozen Generator using that plan. Prepare font word images with the T7 renderer. Create a catalog with columns `source,sample_id,image_path,text,writer_id,reference_word_ids,target_word_id`. Copy the generated rows' metadata from the private plan and use `generated` as the source. For `font` rows, leave the last three fields empty. Image paths are relative to the catalog. P5 chooses the real IAM word images directly from the locked split using the fixed seed.
+
+```text
+python -m evaluation.prepare_transcriptions --config config.yaml --root ROOT --catalog CATALOG_CSV --protocol PROTOCOL_JSON --intended-texts WORDS_TXT --lock SPLIT_DIR/test_manifest_lock.json --train-manifest SPLIT_DIR/manifest_train.csv --seed SELECTION_SEED --per-source 200 --out-dir NEW_STUDY_DIR
+python -m evaluation.score_transcriptions --config config.yaml --responses READER_1_CSV --responses READER_2_CSV --key STUDY_DIR/private/answer_key.csv --seed BOOTSTRAP_SEED --resamples BOOTSTRAP_RESAMPLES --out-dir PRIVATE_SCORES_DIR
+```
+
+Give readers the `reader_bundle` directory. The form displays one image at a time in seeded order, saves submitted readings, and exports a CSV using the assigned reader ID. Keep the private key, protocol, and responses in restricted storage. Pass `--responses` once per submitted CSV. EV-02 coverage requires 200 items per source and two distinct readers per item. EV-03 reports CER and exact match for held-out items grouped by training-vocabulary membership.

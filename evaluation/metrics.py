@@ -1,11 +1,13 @@
-"""Character error rate shared by Reader S2 and later evaluation (SRS §10.4)."""
+"""Shared Levenshtein CER and WER (SRS §10.4)."""
+
+from typing import NamedTuple
 
 
 def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def edit_distance(reference: str, hypothesis: str) -> int:
+def edit_distance(reference, hypothesis) -> int:
     if len(hypothesis) > len(reference):
         reference, hypothesis = hypothesis, reference
     previous = list(range(len(hypothesis) + 1))
@@ -36,4 +38,22 @@ def cer(ref: str, hyp: str) -> float:
 
 
 def wer(ref: str, hyp: str) -> float:
-    raise NotImplementedError("M1-T8")
+    reference, hypothesis = normalize(ref).split(), normalize(hyp).split()
+    edits = edit_distance(reference, hypothesis)
+    return edits / len(reference) if reference else float(edits)
+
+
+class EditCounts(NamedTuple):
+    character_edits: int
+    reference_characters: int
+    word_edits: int
+    reference_words: int
+    exact_matches: int
+    responses: int
+
+
+def transcription_counts(ref: str, hyp: str) -> EditCounts:
+    reference, hypothesis = normalize(ref), normalize(hyp)
+    ref_words, hyp_words = reference.split(), hypothesis.split()
+    return EditCounts(edit_distance(reference, hypothesis), len(reference),
+                      edit_distance(ref_words, hyp_words), len(ref_words), int(reference == hypothesis), 1)

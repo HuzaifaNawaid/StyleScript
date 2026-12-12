@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwriting transcription</title>
+<style>
+  body { font: 1rem system-ui; margin: 3rem auto; max-width: 34rem; padding: 0 1rem; }
+  img { display: block; width: min(100%, 384px); image-rendering: pixelated;
+        border: 1px solid #999; margin: 1rem 0; }
+  input, button { font: inherit; margin: .3rem; padding: .4rem; max-width: 90%; }
+  [role="status"] { min-height: 1.5em; }
+</style>
+<h1>Handwriting transcription</h1>
+<p>Type the word you see. If you cannot read it, type your best guess.</p>
+<label>Reader ID <input id="reader" autocomplete="off"></label>
+<p id="progress" role="status"></p>
+<img id="word" alt="Handwritten word">
+<label>Reading <input id="reading" autocomplete="off"></label>
+<div>
+  <button id="previous">Previous</button>
+  <button id="save">Save reading</button>
+  <button id="download">Download responses</button>
+</div>
+<script>
+  const ids = __ITEM_IDS__;
+  const get = id => document.getElementById(id);
+  const responses = new Map();
+  let index = 0;
+
+  function render() {
+    const id = ids[index];
+    get("progress").textContent = "Item " + (index + 1) + " of " + ids.length +
+      " · " + responses.size + " saved";
+    get("word").src = "images/" + id + ".png";
+    get("reading").value = responses.get(id) ?? "";
+    get("previous").disabled = index === 0;
+  }
+
+  get("save").onclick = () => {
+    responses.set(ids[index], get("reading").value);
+    index = Math.min(index + 1, ids.length - 1);
+    render();
+    get("reading").focus();
+  };
+  get("previous").onclick = () => {
+    index = Math.max(0, index - 1);
+    render();
+  };
+  get("reading").onkeydown = event => {
+    if (event.key === "Enter") get("save").click();
+  };
+  get("download").onclick = () => {
+    const reader = get("reader").value.trim();
+    if (!reader || !responses.size) {
+      alert("Enter your reader ID and save at least one reading.");
+      return;
+    }
+    const field = value => '"' + value.replaceAll('"', '""') + '"';
+    const lines = [...responses].map(([id, value]) => [id, reader, value].map(field).join(","));
+    const file = new Blob(["item_id,reader_id,response\n" + lines.join("\n") + "\n"], {type:"text/csv"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = "responses.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  render();
+</script>
+</html>

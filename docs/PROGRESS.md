@@ -125,8 +125,16 @@
 
 ## M1-T7 · Handwriting font baseline
 
-**Status:** The font renderer and notebook cell are ready for the Colab preview run.
+**Status:** T7 passed. The Colab sample sheet and render counts were verified.
 
 - Caveat, Kalam and Patrick Hand use the shared IAM word preprocessing. Seeded tilt, small vertical shifts and spacing produce reproducible word and line images. The output report records intended text, font and license digests, render seeds and fitted word widths.
 - Local verification passed 39 tests. The three actual fonts and their OFL 1.1 files downloaded successfully. The renderer produced a sample sheet, nine lines and 27 grayscale 32 × 128 word images. The sample sheet was visually reviewed.
-- The **M1-T7 · Handwriting font baseline** cell writes to `MyDrive/StyleScript/outputs/m1-t7`. Review the Colab sample sheet and counts as the T7 run evidence.
+- **Colab evidence:** The run from checkout `2d68b3e` rendered all three fonts, nine lines and 27 word images at 32 × 128. The saved sheet showed all three lines under each font. The report and assets are under `MyDrive/StyleScript/outputs/m1-t7`.
+
+## M1-T8 · Transcription scoring and P5 preparation
+
+**Status:** Evaluation code and the synthetic Colab dry-run cell are ready. The real P5 study uses the frozen Generator and reader submissions.
+
+- The renderer prepares a source-blind reader bundle and a separate private key. The scorer reports corpus CER/WER, submitted blanks, missing readings, and bootstrap intervals. It also exports EV-03 training-vocabulary strata.
+- Local verification passed 51 tests. The synthetic CLI scored nine items and 17 simulated responses. A separate synthetic P5 run verified the lock digest, 600 blinded items, 1,200 simulated readings and the EV-02 and EV-03 reports.
+- The **M1-T8 · Transcription scoring dry run** cell writes to `MyDrive/StyleScript/outputs/m1-t8-demo`. Its input is generated locally within the script. The real IAM test split stays reserved for P5.
