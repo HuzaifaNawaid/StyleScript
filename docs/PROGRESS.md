@@ -133,8 +133,9 @@
 
 ## M1-T8 · Transcription scoring and P5 preparation
 
-**Status:** Evaluation code and the synthetic Colab dry-run cell are ready. The real P5 study uses the frozen Generator and reader submissions.
+**Status:** T8's synthetic dry run passed on Colab. The real P5 study remains pending.
 
-- The renderer prepares a source-blind reader bundle and a separate private key. The scorer reports corpus CER/WER, submitted blanks, missing readings, and bootstrap intervals. It also exports EV-03 training-vocabulary strata.
+- The preparation script builds a source-blind reader bundle and a separate private key. The scorer reports corpus CER/WER, submitted blanks, missing readings, and bootstrap intervals. It also exports EV-03 training-vocabulary strata.
 - Local verification passed 51 tests. The synthetic CLI scored nine items and 17 simulated responses. A separate synthetic P5 run verified the lock digest, 600 blinded items, 1,200 simulated readings and the EV-02 and EV-03 reports.
-- The **M1-T8 · Transcription scoring dry run** cell writes to `MyDrive/StyleScript/outputs/m1-t8-demo`. Its input is generated locally within the script. The real IAM test split stays reserved for P5.
+- **Colab evidence:** The saved report recorded `dry_run_passed: true`, nine synthetic items, 17 simulated readings, one submitted blank and one missing reading. The simulated generated, real and font groups scored CER/WER of **8.8%/50.0%**, **20.6%/50.0%** and **6.9%/40.0%**, respectively. The report is under `MyDrive/StyleScript/outputs/m1-t8-demo/scores`.
+- **P5 pending:** Use the frozen Generator, the locked IAM test split and independent human readings to produce the real EV-02 and EV-03 evidence.
