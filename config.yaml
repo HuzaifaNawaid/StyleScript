@@ -4,12 +4,16 @@ canvas_w: 128
 max_len: 10
 num_refs: 10
 batch_size: 32
-split_hash: null
+split_hash: 12f7a525307029f335256bdbf91b24d8bcd660103c9322f62f845043bb168b94
 # Module 1 keys
 min_eligible_targets: 20
 min_reference_candidates: 10
 split_ratio: [0.8, 0.1, 0.1]   # train / val / test, split by WRITER
 aug_rotation_deg: 3
 aug_stretch: 0.10
+aug_shear: 0.08
+aug_brightness_contrast: 0.10
+ink_margin: 2
+targets_per_writer_epoch: 20
 # Other modules add: style_dim, emb_dim, noise_dim, lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir

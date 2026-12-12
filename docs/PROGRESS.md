@@ -75,10 +75,18 @@
 
 ## 2026-12-12 · M1-T4 writer split preparation
 
-**Status:** Implemented and locally verified. The real writer split and test lock await the first Colab run.
+**Status:** Colab split, T01 and test-lock metadata verified.
 
 - [Split script](../data/split_manifest.py) checks writer eligibility and uses the shared seed and largest-remainder rounding. It retains mixed-label reference rows and checks writer disjointness, split membership and distinct reference capacity before publishing.
 - Train and validation manifests are available separately. The test CSV and split-assigned master go under `locked_test/` in restricted Drive. The lock record stores the test CSV digest. The report records the SRS split hash, aggregate counts and T01 evidence. Reruns read the saved lock metadata and do not reopen the locked CSVs.
 - Local `.\.venv\Scripts\pytest.exe -q`: **24 passed, 3 skipped**. [Split tests](../tests/test_split_manifest.py) cover deterministic assignment, rounding, reference eligibility, missing files, writer overlap, digests and reuse of the lock.
-- **Huzaifa:** push the M1-T4 code, update the Colab checkout and run the M1-T4 cell in [the Module 1 notebook](../notebooks/01_module1.ipynb). It writes to `MyDrive/StyleScript/outputs/m1-t4`. Save the report output for verification.
-- **Next:** verify the real split counts and lock, set `split_hash` in shared `config.yaml`, then begin M1-T5 after approval. T5 will verify the dataset loader's actual reference sampling against T01.
+- **Colab evidence:** 524 training, 66 validation and 65 test writers. The split assigned 115,004 rows after excluding 314 rows from two writers. Creation-time T01 passed and the lock matched the saved split report.
+- Recorded the verified digest in `config.yaml`. The split and test lock are stored under `MyDrive/StyleScript/outputs/m1-t4`.
+
+## M1-T5 · Preprocessing and S1 loader
+
+**Status:** Implemented and locally verified. The real IAM S1 run and legibility review are next.
+
+- The loader checks the T4 train and validation digests, audits blank or unreadable crops, and samples ten distinct references from the same writer and split. Targets use the verified training-writer index when applicable. Evaluation keeps augmentation off and preserves absent writer indices.
+- The notebook has one T5 run cell. It saves the 32-sample preview, the 20-long-word preview and the loader report in `MyDrive/StyleScript/outputs/m1-t5`.
+- Local verification passed all 29 tests. A separate synthetic CLI run with two data-loader workers passed S1 and item-level T01 and saved both preview grids.

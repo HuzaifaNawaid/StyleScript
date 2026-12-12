@@ -12,7 +12,7 @@
 - Local tools are Windows PowerShell in `D:\GITHUB\StyleScript` and `.\.venv\Scripts\python.exe`, with CPU-only PyTorch. Local tests use synthetic fixtures. IAM is absent locally.
 - Run IAM work and all model training on **Google Colab GPU**. Use the [Kaggle IAM mirror](https://www.kaggle.com/datasets/nibinv23/iam-handwriting-word-database), ID `nibinv23/iam-handwriting-word-database`. The recorded listing is about 1.16 GB and displays an **Unknown** licence. Original IAM is for non-commercial research (SRS 5.3, 7.1 and Appendix D).
 - The source repository is [public](https://github.com/HuzaifaNawaid/StyleScript). Apply SRS RU-03 to real manifests, audit previews, IAM images, credentials, checkpoints and participant material. Keep these artifacts in restricted storage. Keep raw personal photos local for consented volunteer testing.
-- **Execution status:** K0 and fresh-runtime Drive reuse are verified. All 115,320 PNGs have official labels and verified writer IDs. Huzaifa confirmed 20/20 official captions. Zaid’s DATA-01 review remains open. M1-T3 is verified on Colab with 115,318 retained rows and two unreadable PNGs logged. M1-T4 is ready for its first Colab run. See [execution progress](PROGRESS.md).
+- **Execution status:** K0 through M1-T4 have run on Colab. Huzaifa confirmed 20/20 official label captions. M1-T3 retained 115,318 rows. M1-T4 assigned 115,004 rows to 524 train, 66 validation and 65 test writers. T01 passed and the lock matched the saved report. M1-T5 is the next task. See [execution progress](PROGRESS.md).
 
 ### Working agreement
 

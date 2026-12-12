@@ -35,3 +35,13 @@ python -m data.split_manifest --root ROOT --config config.yaml --manifest PRESPL
 Use the M1-T3 master as input. The split command checks thresholds and T01, writes train and validation manifests, and puts the test manifest and split-assigned master in `locked_test/`. The same-input rerun uses the stored report and lock metadata without reading the locked CSVs. `writer_exclusions.csv` records exclusion reasons. `training_writer_index.json` maps the sorted training writer IDs to contiguous indices.
 
 Review the aggregate `split_report.json` and record its `split_hash` in the shared config. Use the train and validation CSVs for development. Keep the test CSV and split-assigned master in restricted storage until the authorized P5 evaluation.
+
+## M1-T5 preprocessing and S1 loader check
+
+In the [Module 1 notebook](../notebooks/01_module1.ipynb), run the existing checkout cell after pushing the T5 code. Then run **M1-T5 · Preprocessing and S1 loader check**. The same S1 check can run from the checkout:
+
+```text
+python -m data.smoke_loader --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --out-dir S1_DIR
+```
+
+The audit checks the saved train and validation CSV digests, counts blank or unreadable images, and uses valid images for the dataset. `loader_report.json` records S1, item-level T01, and measured loading throughput. Review `s1_preview.png` and `long_words_preview.png` for legibility at the model's 32 × 128 resolution. The first run scans both unlocked splits. Later runs reuse the ink audit for the same IAM root and split.

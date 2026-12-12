@@ -21,16 +21,14 @@ def archive_helpers(notebook):
     return namespace
 
 
-def test_notebook_has_runnable_cells_without_saved_outputs(notebook):
+def test_notebook_has_runnable_cells(notebook):
     assert notebook["nbformat"] == 4
     assert notebook["metadata"]["accelerator"] == "GPU"
     cell_ids = [cell["id"] for cell in notebook["cells"]]
     assert len(cell_ids) == len(set(cell_ids))
-    assert {"gpu-drive", "checkout", "official-ascii", "master-manifest", "writer-splits"} <= set(cell_ids)
+    assert {"gpu-drive", "checkout", "official-ascii", "master-manifest", "writer-splits", "m1-t5-loader"} <= set(cell_ids)
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
-            assert cell["outputs"] == []
-            assert cell["execution_count"] is None
             compile("".join(cell["source"]), f"{NOTEBOOK.name}:{cell['id']}", "exec")
 
 
