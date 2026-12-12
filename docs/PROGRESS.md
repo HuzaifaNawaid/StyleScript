@@ -117,8 +117,16 @@
 
 ## M1-T6 · Lower learning rate resume trial
 
-**Status:** The separate Colab trial is ready. Real IAM validation remains pending.
+**Status:** T6 passed on Colab in the separate lower-rate trial.
 
 - Starts from the epoch 60 checkpoint at Adam step 9,840. Runs epochs 61–70 at learning rate 0.0003 and retains the optimizer history. The original run's best validation CER was 20.29%.
 - The notebook's **M1-T6 · Lower learning rate resume trial** cell saves its own checkpoints and report under `MyDrive/StyleScript/checkpoints/m1-t6-reader-low-lr`. Its best CER covers the trial epochs.
-- Check the trial's best validation CER against **≤20%**, along with resume and frozen-gradient evidence, before starting T7.
+- **Colab evidence:** Best validation CER was **18.53% at epoch 67** over 7,793 validation words. Resume restored epoch 60 at optimizer step 9,840 and advanced to epoch 61 at step 10,004. The frozen Reader gradient check passed. The selected Reader is `MyDrive/StyleScript/checkpoints/m1-t6-reader-low-lr/best.pt`.
+
+## M1-T7 · Handwriting font baseline
+
+**Status:** The font renderer and notebook cell are ready for the Colab preview run.
+
+- Caveat, Kalam and Patrick Hand use the shared IAM word preprocessing. Seeded tilt, small vertical shifts and spacing produce reproducible word and line images. The output report records intended text, font and license digests, render seeds and fitted word widths.
+- Local verification passed 39 tests. The three actual fonts and their OFL 1.1 files downloaded successfully. The renderer produced a sample sheet, nine lines and 27 grayscale 32 × 128 word images. The sample sheet was visually reviewed.
+- The **M1-T7 · Handwriting font baseline** cell writes to `MyDrive/StyleScript/outputs/m1-t7`. Review the Colab sample sheet and counts as the T7 run evidence.

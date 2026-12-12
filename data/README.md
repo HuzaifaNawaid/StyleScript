@@ -76,3 +76,13 @@ After updating the Colab checkout, run **M1-T6 · Lower learning rate resume tri
 ```text
 python -m models.reader --stage full --root ROOT --config config.yaml --manifest SPLIT_DIR/manifest_train.csv --val-manifest SPLIT_DIR/manifest_val.csv --t5-dir S1_DIR --s2-dir S2_DIR --out-dir TRIAL_DIR --resume-checkpoint READER_DIR/epoch-00060.pt --resume-learning-rate 0.0003 --epochs 70
 ```
+
+## M1-T7 handwriting font baseline
+
+After updating the Colab checkout, run **M1-T7 · Handwriting font baseline**. It downloads Caveat, Kalam and Patrick Hand with their SIL Open Font License 1.1 files. Rendered images can be shared. Keep each font's copyright and license notice with redistributed copies of the font. [Caveat license](https://github.com/google/fonts/blob/main/ofl/caveat/OFL.txt) · [Kalam license](https://github.com/google/fonts/blob/main/ofl/kalam/OFL.txt) · [Patrick Hand license](https://github.com/google/fonts/blob/main/ofl/patrickhand/OFL.txt)
+
+The default text produces a preview with all three fonts. For a specific comparison, pass `--text-file` with the same intended text to render. Each exported word uses the shared IAM 32 × 128 canvas. The line images compose the individual word crops. `font_report.json` records the text, seeds, font hashes, and fitted word widths for the Page Builder.
+
+```text
+python -m baseline.render_font --config config.yaml --fonts-dir FONT_DIR --out-dir T7_DIR --seed 43 --download-default-fonts
+```

@@ -29,6 +29,7 @@ def test_notebook_has_runnable_cells(notebook):
     assert {
         "gpu-drive", "checkout", "official-ascii", "master-manifest",
         "writer-splits", "m1-t5-loader", "m1-t6-s2-reader", "m1-t6-full-reader", "m1-t6-lower-rate-reader",
+        "m1-t7-font-baseline",
     } <= set(cell_ids)
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
