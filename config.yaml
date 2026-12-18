@@ -27,5 +27,16 @@ reader_train_batch_size: 64
 reader_train_epochs: 15
 reader_train_lr: 0.001
 reader_val_cer_target: 0.20
-# Other modules add: style_dim, emb_dim, noise_dim, lr_g, lr_d, betas,
+# Module 2 Text Encoder
+emb_dim: 32
+# Module 2 Generator
+style_dim: 128
+noise_dim: 8
+# Module 2 S3 reconstruction smoke test
+s3_seed: 45
+s3_batch_size: 16
+s3_lr: 0.001
+s3_epochs: 50
+s3_preview_every: 10
+# Other modules add: lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir
