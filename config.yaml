@@ -38,5 +38,16 @@ s3_batch_size: 16
 s3_lr: 0.001
 s3_epochs: 50
 s3_preview_every: 10
+# S3 small-subset diagnostic
+s3_diagnostic:
+  sample_count: 16
+  seed: 45
+  batch_size: 4
+  lr: 0.0002
+  epochs: 20
+  preview_every: 5
+  preview_steps: [1, 4, 8, 16, 24, 32, 48, 64]
+  ink_threshold: 0.5
+  saturation_threshold: 0.99
 # Other modules add: lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir

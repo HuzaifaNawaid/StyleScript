@@ -7,6 +7,7 @@ import json
 from math import isfinite
 from pathlib import Path
 import random
+import re
 from time import perf_counter
 
 from PIL import Image, ImageDraw
@@ -22,6 +23,7 @@ from models.reader import decode_ctc, load_frozen_reader, save_reader_checkpoint
 
 
 S3_SAMPLE_COUNT = 200
+DIAGNOSTIC_LOSSES = ("plain-l1", "balanced-l1")
 CONDITIONING = (
     "Fixed Gaussian vectors keyed by writer and sample ID for S3. "
     "These are synthetic inputs with no learned writer representation."
@@ -51,21 +53,23 @@ def _gaussian(seed, kind, key, shape):
     return torch.randn(shape, generator=rng, dtype=torch.float32)
 
 
-def prepare_subset(dataset: IAMWordDataset, cfg: dict, seed: int) -> S3Subset:
-    """Cache 200 targets and fixed conditioning without loading reference crops."""
+def prepare_subset(dataset: IAMWordDataset, cfg: dict, seed: int, *, sample_count=S3_SAMPLE_COUNT) -> S3Subset:
+    """Cache fixed targets and conditioning without loading reference crops."""
     if dataset.train:
         raise ValueError("S3 requires target images with augmentation disabled.")
-    if len(dataset) < S3_SAMPLE_COUNT:
-        raise ValueError(f"S3 requires {S3_SAMPLE_COUNT} eligible training images, found {len(dataset)}.")
+    if type(sample_count) is not int or sample_count < 1:
+        raise ValueError("Use a positive integer sample count.")
+    if len(dataset) < sample_count:
+        raise ValueError(f"S3 requires {sample_count} eligible training images, found {len(dataset)}.")
 
     ordered = sorted(range(len(dataset)), key=lambda i: dataset.targets[i].word_id)
-    selected = random.Random(seed).sample(ordered, S3_SAMPLE_COUNT)
+    selected = random.Random(seed).sample(ordered, sample_count)
     words = [dataset.targets[i] for i in selected]
     samples = [
         {"sample_id": word.word_id, "intended_word": word.text, "writer_id": word.writer}
         for word in words
     ]
-    if len({row["sample_id"] for row in samples}) != S3_SAMPLE_COUNT:
+    if len({row["sample_id"] for row in samples}) != sample_count:
         raise ValueError("S3 requires distinct sample IDs.")
     images, encoded, _ = zip(*(dataset.target_item(i) for i in selected))
     ids = torch.stack(encoded)
@@ -79,6 +83,41 @@ def prepare_subset(dataset: IAMWordDataset, cfg: dict, seed: int) -> S3Subset:
         torch.stack([styles[word.writer] for word in words]),
         torch.stack([_gaussian(seed, "noise", word.word_id, noise_shape) for word in words]),
     )
+
+
+def _region_errors(images, targets, threshold):
+    error = (images - targets).abs()
+    ink = targets <= threshold
+    counts = torch.stack((ink.sum(), (~ink).sum()))
+    sums = torch.stack((error.masked_fill(~ink, 0).sum(), error.masked_fill(ink, 0).sum()))
+    return sums / counts.clamp_min(1), counts
+
+
+def _balanced_l1(images, targets, threshold):
+    means, counts = _region_errors(images, targets, threshold)
+    return means.sum() / (counts > 0).sum().clamp_min(1)
+
+
+@torch.no_grad()
+def _image_metrics(images, targets, diagnostic):
+    ink, saturation = diagnostic["ink_threshold"], diagnostic["saturation_threshold"]
+    means, counts = _region_errors(images, targets, ink)
+    foreground, background = means.tolist()
+    foreground_count, background_count = counts.tolist()
+    return {
+        "l1": F.l1_loss(images, targets).item(),
+        "foreground_l1": foreground if foreground_count else None,
+        "background_l1": background if background_count else None,
+        "target_ink_fraction": foreground_count / targets.numel(),
+        "generated_ink_fraction": (images <= ink).float().mean().item(),
+        "white_saturation_fraction": (images >= saturation).float().mean().item(),
+        "dark_saturation_fraction": (images <= -saturation).float().mean().item(),
+    }
+
+
+def _gradient_norm(module):
+    norms = [parameter.grad.detach().norm() for parameter in module.parameters() if parameter.grad is not None]
+    return torch.stack(norms).norm().item() if norms else 0.0
 
 
 @torch.no_grad()
@@ -122,8 +161,8 @@ def _save_panel(path, subset, images, rows, indices):
     canvas.save(path)
 
 
-def _save_evidence(out_dir, entry, subset, images, reader, batch_size, device, *, export):
-    folder = out_dir / f"epoch-{entry['epoch']:05d}"
+def _save_evidence(out_dir, entry, subset, images, reader, batch_size, device, *, export, snapshot=None):
+    folder = out_dir / (snapshot or f"epoch-{entry['epoch']:05d}")
     folder.mkdir(exist_ok=True)
     losses = (images - subset.images).abs().mean(dim=(1, 2, 3)).tolist()
     rows = [dict(sample, l1=loss) for sample, loss in zip(subset.samples, losses)]
@@ -214,7 +253,7 @@ def _save_epoch(checkpoint_dir, state):
 def run_s3(
     root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir, *,
     epochs=None, batch_size=None, learning_rate=None, seed=None, preview_every=None,
-    reader_checkpoint=None, device=None,
+    reader_checkpoint=None, device=None, _diagnostic=None,
 ):
     """Fit S3 or resume it to a total epoch budget. Read only development inputs.
 
@@ -240,7 +279,8 @@ def run_s3(
     if out_dir.is_relative_to(checkpoint_dir) or checkpoint_dir.is_relative_to(out_dir):
         raise ValueError("Use separate directories for S3 results and checkpoints.")
     dataset, split_hash, audit_hash = _verify_inputs(root, train_manifest, val_manifest, ink_audit, cfg)
-    subset = prepare_subset(dataset, cfg, seed)
+    sample_count = S3_SAMPLE_COUNT if _diagnostic is None else _diagnostic["sample_count"]
+    subset = prepare_subset(dataset, cfg, seed, sample_count=sample_count)
     reader_hash = sha256(Path(reader_checkpoint).read_bytes()).hexdigest() if reader_checkpoint else None
     identity = {
         "split_hash": split_hash, "ink_audit_sha256": audit_hash, "subset_sha256": subset.fingerprint(),
@@ -250,6 +290,8 @@ def run_s3(
         )},
         "reader_sha256": reader_hash,
     }
+    if _diagnostic is not None:
+        identity["diagnostic"] = _diagnostic
 
     checkpoints = sorted(checkpoint_dir.glob("epoch-*.pt"))
     manifest_path = out_dir / "subset.json"
@@ -283,11 +325,13 @@ def run_s3(
         torch.cuda.reset_peak_memory_stats(device)
 
     history, step, start_epoch, best_epoch, best_fit = [], 0, 0, 0, float("inf")
+    step_metrics = []
     if state is not None:
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         history, start_epoch, step = state["history"], state["epoch"], state["step"]
         best_epoch, best_fit = state["best_fit_epoch"], state["best_fit_l1"]
+        step_metrics = state.get("step_metrics", [])
         order_rng.set_state(state["shuffle_rng"])
         torch.set_rng_state(state["torch_rng"])
         if gpu and state["cuda_rng"] is not None:
@@ -308,16 +352,24 @@ def run_s3(
             raise RuntimeError(f"S3 produced nonfinite reconstructions at epoch {epoch}.")
         if fit_l1 < best_fit:
             best_epoch, best_fit = epoch, fit_l1
-        history.append({
+        entry = {
             "epoch": epoch, "step": step, "train_l1": train_l1, "fit_l1": fit_l1, "seconds": seconds,
             "peak_cuda_bytes": torch.cuda.max_memory_allocated(device) if gpu else None,
-        })
-        _save_epoch(checkpoint_dir, {
+        }
+        if _diagnostic is not None:
+            entry["reconstruction"] = _image_metrics(images, subset.images, _diagnostic)
+        history.append(entry)
+        epoch_state = {
             "identity": identity, "config": cfg, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
             "epoch": epoch, "step": step, "history": history, "best_fit_epoch": best_epoch, "best_fit_l1": best_fit,
             "shuffle_rng": order_rng.get_state(), "torch_rng": torch.get_rng_state(),
             "cuda_rng": torch.cuda.get_rng_state(device) if gpu else None,
-        })
+        }
+        if _diagnostic is not None:
+            epoch_state["step_metrics"] = step_metrics
+        _save_epoch(checkpoint_dir, epoch_state)
+        if _diagnostic is not None:
+            atomic_json(out_dir / "step_metrics.json", step_metrics)
 
     def publish(epoch, images, *, export=False):
         _save_evidence(out_dir, history[-1], subset, images, reader, batch_size, device, export=export)
@@ -330,6 +382,8 @@ def run_s3(
             "training_and_fit_seconds": sum(row["seconds"] for row in history),
             "session_elapsed_seconds": perf_counter() - started,
         }
+        if _diagnostic is not None:
+            report["s3_status"] = "diagnostic_only"
         atomic_json(out_dir / "s3_report.json", report)
         return report
 
@@ -355,13 +409,40 @@ def run_s3(
         for indices in torch.randperm(len(subset.samples), generator=order_rng).split(batch_size):
             indices = indices.to(device)
             optimizer.zero_grad(set_to_none=True)
-            loss = F.l1_loss(model(*(tensor[indices] for tensor in inputs)), targets[indices])
+            generated = model(*(tensor[indices] for tensor in inputs))
+            target_batch = targets[indices]
+            if _diagnostic is not None and _diagnostic["loss_mode"] == "balanced-l1":
+                loss = _balanced_l1(generated, target_batch, _diagnostic["ink_threshold"])
+            else:
+                loss = F.l1_loss(generated, target_batch)
             if not torch.isfinite(loss):
                 raise RuntimeError(f"S3 reconstruction loss became nonfinite at epoch {epoch}, step {step}.")
             loss.backward()
+            batch_l1 = loss.item()
+            if _diagnostic is not None:
+                metrics = _image_metrics(generated, target_batch, _diagnostic)
+                grad_norms = {
+                    "output_conv": _gradient_norm(model.decoder[-2]),
+                    "text_encoder": _gradient_norm(model.text_encoder),
+                }
+                if not all(isfinite(norm) for norm in grad_norms.values()):
+                    raise RuntimeError(f"Nonfinite S3 gradient norm at epoch {epoch}, update {step + 1}.")
+                step_metrics.append({
+                    "step": step + 1, "epoch": epoch, "objective_loss": batch_l1,
+                    "batch_before_update": metrics, "gradient_l2_before_update": grad_norms,
+                })
+                batch_l1 = metrics["l1"]
             optimizer.step()
             step += 1
-            total_loss += loss.item() * indices.numel()
+            total_loss += batch_l1 * indices.numel()
+            if _diagnostic is not None and step in _diagnostic["preview_steps"]:
+                images = _fit_images(model, inputs, batch_size)
+                entry = {"epoch": epoch, "step": step, "reconstruction": _image_metrics(
+                    images, subset.images, _diagnostic,
+                )}
+                _save_evidence(out_dir, entry, subset, images, None, batch_size, device,
+                               export=False, snapshot=f"step-{step:05d}")
+                model.train()
         images = _fit_images(model, inputs, batch_size)
         record_epoch(epoch, total_loss / len(subset.samples), perf_counter() - epoch_started, images)
         print(f"S3 epoch {epoch}/{epochs} · fit L1 {history[-1]['fit_l1']:.5f} · optimizer step {step}", flush=True)
@@ -370,3 +451,47 @@ def run_s3(
 
     print("S3 budget reached. Review the real and generated grids for recognizable intended words.", flush=True)
     return report
+
+
+def diagnostic_paths(writable_root, run_name, loss_mode):
+    """Return isolated results and checkpoints for one diagnostic objective."""
+    if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", run_name) is None:
+        raise ValueError("Use a run name with letters, digits, hyphens, or underscores.")
+    if loss_mode not in DIAGNOSTIC_LOSSES:
+        raise ValueError("Use plain-l1 or balanced-l1 for the S3 diagnostic.")
+    root = Path(writable_root).resolve()
+    return tuple(root / kind / "m2-t3-s3-diagnostic" / run_name / loss_mode
+                 for kind in ("outputs", "checkpoints"))
+
+
+def run_s3_diagnostic(
+    root, train_manifest, val_manifest, ink_audit, cfg, writable_root, *,
+    run_name, loss_mode="plain-l1", resume=False, reader_checkpoint=None, device=None,
+):
+    """Run the configured small-subset diagnostic. Start fresh unless explicitly resuming."""
+    out_dir, checkpoint_dir = diagnostic_paths(writable_root, run_name, loss_mode)
+    if any(path.resolve() != path for path in (out_dir, checkpoint_dir)):
+        raise ValueError("Use regular diagnostic directories without redirected paths.")
+    if not resume and any(path.exists() and any(path.iterdir()) for path in (out_dir, checkpoint_dir)):
+        raise ValueError("This diagnostic already has artifacts. Choose a new run name or resume explicitly.")
+    if resume and not any(checkpoint_dir.glob("epoch-*.pt")):
+        raise ValueError("Explicit diagnostic resume requires a saved epoch checkpoint.")
+
+    settings = cfg["s3_diagnostic"]
+    ink, saturation = settings["ink_threshold"], settings["saturation_threshold"]
+    if not -1 < ink < 1 or not 0 < saturation < 1:
+        raise ValueError("Use an ink threshold in (-1, 1) and a saturation threshold in (0, 1).")
+    preview_steps = settings["preview_steps"]
+    if any(type(step) is not int or step < 1 for step in preview_steps):
+        raise ValueError("Diagnostic preview steps must be positive integers.")
+    diagnostic = {
+        "loss_mode": loss_mode, "sample_count": settings["sample_count"],
+        "ink_threshold": ink, "saturation_threshold": saturation,
+        "preview_steps": sorted(set(preview_steps)),
+    }
+    return run_s3(
+        root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir,
+        epochs=settings["epochs"], batch_size=settings["batch_size"], learning_rate=settings["lr"],
+        seed=settings["seed"], preview_every=settings["preview_every"],
+        reader_checkpoint=reader_checkpoint, device=device, _diagnostic=diagnostic,
+    )

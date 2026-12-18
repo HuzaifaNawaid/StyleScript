@@ -1,4 +1,5 @@
 from collections import Counter
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ import pytest
 import torch
 
 from data.loader import IAMWordDataset, read_words
-from models.generator_s3 import prepare_subset, run_s3
+from models.generator_s3 import _balanced_l1, _image_metrics, diagnostic_paths, prepare_subset, run_s3, run_s3_diagnostic
 from models.reader import Reader
 from tests.test_data import iam_split
 
@@ -136,3 +137,94 @@ def test_s3_rejects_incompatible_ink_audit(s3_data, tmp_path):
     with pytest.raises(ValueError, match="matching config"):
         run_s3(*args, out_dir, tmp_path / "checkpoints", epochs=1, device="cpu")
     assert not out_dir.exists()
+
+
+def test_diagnostic_balances_region_errors_and_measures_saturation():
+    targets = torch.tensor([[[[-1.0, 1.0, 1.0, 1.0]]]])
+    images = torch.tensor([[[[1.0, -1.0, 1.0, 0.5]]]], requires_grad=True)
+    diagnostic = {"ink_threshold": 0.5, "saturation_threshold": 0.99}
+    metrics = _image_metrics(images, targets, diagnostic)
+    assert metrics == pytest.approx({
+        "l1": 1.125, "foreground_l1": 2.0, "background_l1": 2.5 / 3,
+        "target_ink_fraction": 0.25, "generated_ink_fraction": 0.5,
+        "white_saturation_fraction": 0.5, "dark_saturation_fraction": 0.25,
+    })
+    loss = _balanced_l1(images, targets, 0.5)
+    assert loss.item() == pytest.approx((2 + 2.5 / 3) / 2)
+    loss.backward()
+    torch.testing.assert_close(images.grad, torch.tensor([[[[0.5, -1 / 6, 0.0, -1 / 6]]]]))
+
+    background_only = torch.ones_like(targets)
+    assert _balanced_l1(images, background_only, 0.5).item() == pytest.approx(0.625)
+    assert _image_metrics(images, background_only, diagnostic)["foreground_l1"] is None
+
+
+def test_diagnostic_uses_fixed_16_and_excludes_audited_targets(s3_data):
+    (root, train_csv, _, _, cfg), excluded = s3_data
+    dataset = IAMWordDataset(train_csv, "train", cfg, root=root, invalid_ids=excluded)
+    count = cfg["s3_diagnostic"]["sample_count"]
+    seed = cfg["s3_diagnostic"]["seed"]
+    first = prepare_subset(dataset, cfg, seed, sample_count=count)
+    repeated = prepare_subset(dataset, cfg, seed, sample_count=count)
+    assert len({sample["sample_id"] for sample in first.samples}) == 16
+    assert not any(sample["sample_id"] in excluded for sample in first.samples)
+    assert first.fingerprint() == repeated.fingerprint()
+    assert first.fingerprint() != replace(first, noise=first.noise.roll(1, dims=0)).fingerprint()
+
+
+def test_diagnostic_runs_are_isolated_fresh_and_resumable(s3_data, tmp_path, monkeypatch):
+    (root, train_csv, val_csv, audit, cfg), _ = s3_data
+    cfg = {**cfg, "s3_diagnostic": {**cfg["s3_diagnostic"], "epochs": 1, "preview_steps": [1, 3]}}
+    writable = tmp_path / "StyleScript_Module2"
+    args = root, train_csv, val_csv, audit, cfg, writable
+    options = {"run_name": "seed45", "device": "cpu"}
+    preserved = (
+        writable / "outputs/m2-t3-s3/seed45/s3_report.json",
+        writable / "checkpoints/m2-t3-s3/seed45/epoch-00050.pt",
+    )
+    for path in preserved:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"original seed45 evidence")
+
+    original_open = Path.open
+
+    def reject_locked_read(path, *args, **kwargs):
+        assert "locked_test" not in path.parts
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", reject_locked_read)
+    plain = run_s3_diagnostic(*args, **options)
+    balanced = run_s3_diagnostic(*args, loss_mode="balanced-l1", **options)
+    plain_dir, plain_ckpt = diagnostic_paths(writable, "seed45", "plain-l1")
+    balanced_dir, balanced_ckpt = diagnostic_paths(writable, "seed45", "balanced-l1")
+    assert plain["s3_status"] == balanced["s3_status"] == "diagnostic_only"
+    assert plain["identity"]["learning_rate"] == balanced["identity"]["learning_rate"] == 0.0002
+    assert plain["identity"]["subset_sha256"] == balanced["identity"]["subset_sha256"]
+    assert plain["identity"]["diagnostic"]["loss_mode"] != balanced["identity"]["diagnostic"]["loss_mode"]
+    assert plain["history"][0]["reconstruction"] == balanced["history"][0]["reconstruction"]
+    plain_weights = torch.load(plain_ckpt / "epoch-00000.pt", weights_only=True)["model"]
+    balanced_weights = torch.load(balanced_ckpt / "epoch-00000.pt", weights_only=True)["model"]
+    assert all(torch.equal(weight, balanced_weights[name]) for name, weight in plain_weights.items())
+    assert (plain_dir / "epoch-00000/comparison-01.png").is_file()
+    assert (plain_dir / "step-00001/comparison-01.png").is_file()
+    assert (plain_dir / "step-00003/evaluation.json").is_file()
+    assert (balanced_dir / "step-00003/comparison-01.png").is_file()
+    plain_steps = json.loads((plain_dir / "step_metrics.json").read_text())
+    balanced_steps = json.loads((balanced_dir / "step_metrics.json").read_text())
+    assert [row["step"] for row in plain_steps] == [1, 2, 3, 4]
+    assert plain_steps[0]["objective_loss"] == plain_steps[0]["batch_before_update"]["l1"]
+    batch = balanced_steps[0]["batch_before_update"]
+    assert balanced_steps[0]["objective_loss"] == pytest.approx((batch["foreground_l1"] + batch["background_l1"]) / 2)
+    assert set(plain_steps[0]["gradient_l2_before_update"]) == {"output_conv", "text_encoder"}
+    assert all(norm > 0 for norm in plain_steps[0]["gradient_l2_before_update"].values())
+
+    with pytest.raises(ValueError, match="already has artifacts"):
+        run_s3_diagnostic(*args, **options)
+    with pytest.raises(ValueError, match="requires a saved epoch"):
+        run_s3_diagnostic(*args, run_name="empty", resume=True, device="cpu")
+
+    cfg["s3_diagnostic"]["epochs"] = 2
+    resumed = run_s3_diagnostic(*args, resume=True, **options)
+    assert resumed["history"][-1]["step"] == 8
+    assert json.loads((plain_dir / "step_metrics.json").read_text())[:4] == plain_steps
+    assert all(path.read_bytes() == b"original seed45 evidence" for path in preserved)
