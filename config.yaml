@@ -29,3 +29,8 @@ reader_train_lr: 0.001
 reader_val_cer_target: 0.20
 # Other modules add: style_dim, emb_dim, noise_dim, lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir
+# Module 3
+# style_dim also appears in the Module 2 block on zaid/module2. Keep one copy when merging.
+style_dim: 128
+style_groupnorm_groups: 8
+style_leaky_slope: 0.2
