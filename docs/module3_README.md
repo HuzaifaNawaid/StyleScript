@@ -37,3 +37,11 @@ Checkpoint layout, proposed for Zaid's trainer to adopt: `CKPT_DIR/<infer_checkp
 Stubs until Zaid's code is merged, each a one-line swap in `infer.py`:
 - `generate_word` calls `stub_generate_word` (plain printed text, not handwriting). The run record says `"generator": "stub"`.
 - `parse_text` calls `stub_parse_text`, which has the same signature and FR-03 rules as `models.text_encoder.parse_text` on `zaid/module2`.
+
+## Volunteer protocol (M3-T6)
+
+- `studies/volunteer_instructions.md`: Appendix B sheet plus handling rules for the collector.
+- `studies/consent_form.md`: Appendix B consent text.
+- `studies/volunteer_log_template.csv`: rows V01 to V20, IDs only. Fill a copy in restricted storage, never in Git.
+
+Each member collects 5 volunteers (20 total) by the end of P2. Photos are named by ID only, kept in restricted Drive, and used for testing and studies, never for training or tuning.
