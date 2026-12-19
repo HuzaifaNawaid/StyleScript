@@ -50,3 +50,28 @@ Each member collects 5 volunteers (20 total) by the end of P2. Photos are named 
 
 - `evaluation/human_study.py`: realism stimulus rotation (each rater gets 4 R, 4 G and 4 B over 12 texts, every text rotating through all three types across raters, opaque page codes), style-match assignment (B/C randomised, 4 questions per rater), and analysis with counts and Wilson 95% intervals. Pilot raters and incomplete responses are excluded. Commands are in `studies/realism_form.md` and `studies/style_match_form.md`.
 - `evaluation/style.py`: automatic style similarity built only from hand-crafted descriptors (stroke width, slant, ink tone, vertical ink profile, gradient-direction histogram), compared with cosine similarity in a two-choice setup that mirrors the human test. It also reports a split-half baseline on real writers, which shows whether the measure separates real writers at all. It uses neither the Writer Check nor the Style Encoder.
+
+## Tests
+
+```bash
+python -m pytest tests/test_style_encoder.py tests/test_writer_check.py tests/test_style_loss.py tests/test_pipeline.py tests/test_human_study.py tests/test_style_eval.py
+```
+
+All run on CPU with synthetic data in under a minute. Two tests skip until upstream code is on the branch: the real-Generator case in `test_style_loss.py`, and the WordCutter/PageBuilder end-to-end case in `test_pipeline.py`.
+
+## Where each part runs
+
+| Part | Where |
+|---|---|
+| Style Encoder, Writer Check, L_style unit tests | Local CPU |
+| Writer Check S4 (`--stage s4`) | Colab. Small, but needs the IAM split and T5 folder on the VM. A GPU helps but isn't required. |
+| Writer Check full training (`--stage full`) | Colab GPU (T4), checkpoints to restricted Drive |
+| Style Encoder training | Joint GAN training in Zaid's `train.py`, Colab GPU |
+| `infer.py` | Local CPU (NFR-01). Report CPU and GPU latency from the run record. |
+| Human studies, style evaluation | Local CPU, data in restricted storage |
+
+## Blocked on other modules
+
+- Zaid: `generate_word` and `parse_text` (stubs in `infer.py`), the trainer saving the inference checkpoint in the layout above, `L_style` wired into the generator step, and the M3-T4 style swap test (needs a trained Generator).
+- Jalal: `vision/word_cutter.py` and `vision/page_builder.py` merged to master. `infer.py` imports them lazily, and its end-to-end test runs once `vision/` is present.
+- Team: approval of the Writer Check holdout under SRS 12.4, and removing the duplicate `style_dim` when merging with Zaid's config.
