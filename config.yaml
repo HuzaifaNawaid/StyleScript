@@ -50,3 +50,4 @@ writer_train_batch_size: 64
 writer_train_epochs: 15
 writer_train_lr: 0.0002
 writer_train_words_per_writer_epoch: 100
+infer_checkpoint_name: stylescript_infer.pt
