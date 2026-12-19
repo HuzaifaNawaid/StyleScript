@@ -45,3 +45,8 @@ Stubs until Zaid's code is merged, each a one-line swap in `infer.py`:
 - `studies/volunteer_log_template.csv`: rows V01 to V20, IDs only. Fill a copy in restricted storage, never in Git.
 
 Each member collects 5 volunteers (20 total) by the end of P2. Photos are named by ID only, kept in restricted Drive, and used for testing and studies, never for training or tuning.
+
+## Human studies and style evaluation (M3-T7, M3-T8)
+
+- `evaluation/human_study.py`: realism stimulus rotation (each rater gets 4 R, 4 G and 4 B over 12 texts, every text rotating through all three types across raters, opaque page codes), style-match assignment (B/C randomised, 4 questions per rater), and analysis with counts and Wilson 95% intervals. Pilot raters and incomplete responses are excluded. Commands are in `studies/realism_form.md` and `studies/style_match_form.md`.
+- `evaluation/style.py`: automatic style similarity built only from hand-crafted descriptors (stroke width, slant, ink tone, vertical ink profile, gradient-direction histogram), compared with cosine similarity in a two-choice setup that mirrors the human test. It also reports a split-half baseline on real writers, which shows whether the measure separates real writers at all. It uses neither the Writer Check nor the Style Encoder.

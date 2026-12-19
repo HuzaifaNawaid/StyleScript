@@ -51,3 +51,13 @@ writer_train_epochs: 15
 writer_train_lr: 0.0002
 writer_train_words_per_writer_epoch: 100
 infer_checkpoint_name: stylescript_infer.pt
+study_seed: 49
+study_wilson_z: 1.959964
+study_min_raters: 20
+realism_pages_per_type: 4
+realism_gap_target_points: 15
+style_questions_per_rater: 4
+style_match_target: 0.60
+style_eval_ink_threshold: 0.5
+style_eval_profile_bins: 8
+style_eval_direction_bins: 8
