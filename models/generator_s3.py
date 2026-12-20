@@ -24,6 +24,7 @@ from models.reader import decode_ctc, load_frozen_reader, save_reader_checkpoint
 
 S3_SAMPLE_COUNT = 200
 DIAGNOSTIC_LOSSES = ("plain-l1", "balanced-l1")
+MODEL_KEYS = ("max_len", "emb_dim", "style_dim", "noise_dim", "canvas_h", "canvas_w")
 CONDITIONING = (
     "Fixed Gaussian vectors keyed by writer and sample ID for S3. "
     "These are synthetic inputs with no learned writer representation."
@@ -45,6 +46,13 @@ class S3Subset:
         for tensor in (self.images, self.ids, self.masks, self.styles, self.noise):
             digest.update(tensor.numpy().tobytes())
         return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class ReconstructionInputs:
+    train: S3Subset
+    validation: S3Subset
+    identity: dict
 
 
 def _gaussian(seed, kind, key, shape):
@@ -115,6 +123,25 @@ def _image_metrics(images, targets, diagnostic):
     }
 
 
+@torch.no_grad()
+def reconstruction_metrics(images, targets, thresholds):
+    """Report pixel errors and pooled ink overlap at the configured threshold."""
+    metrics = _image_metrics(images, targets, thresholds)
+    ink = thresholds["ink_threshold"]
+    target_ink, generated_ink = targets <= ink, images <= ink
+    intersection = (target_ink & generated_ink).sum().item()
+    target_count = target_ink.sum().item()
+    generated_count = generated_ink.sum().item()
+    return {
+        **metrics,
+        "balanced_l1": _balanced_l1(images, targets, ink).item(),
+        "ink_intersection_pixels": intersection,
+        "ink_precision": intersection / max(generated_count, 1),
+        "ink_recall": intersection / max(target_count, 1),
+        "ink_iou": intersection / max(target_count + generated_count - intersection, 1),
+    }
+
+
 def _gradient_norm(module):
     norms = [parameter.grad.detach().norm() for parameter in module.parameters() if parameter.grad is not None]
     return torch.stack(norms).norm().item() if norms else 0.0
@@ -135,6 +162,15 @@ def _reader_predictions(reader, images, batch_size, device):
         word for batch in images.split(batch_size)
         for word in decode_ctc(reader(batch.to(device))[0])
     ]
+
+
+def _reader_summary(intended, predictions):
+    edits, characters = corpus_character_counts(zip(intended, predictions))
+    return {
+        "cer": edits / characters,
+        "exact_matches": sum(pred == ref for pred, ref in zip(predictions, intended)),
+        "samples": len(intended),
+    }
 
 
 def _save_panel(path, subset, images, rows, indices):
@@ -161,18 +197,21 @@ def _save_panel(path, subset, images, rows, indices):
     canvas.save(path)
 
 
-def _save_evidence(out_dir, entry, subset, images, reader, batch_size, device, *, export, snapshot=None):
+def _save_evidence(out_dir, entry, subset, images, reader, batch_size, device, *,
+                   export, snapshot=None, thresholds=None):
     folder = out_dir / (snapshot or f"epoch-{entry['epoch']:05d}")
     folder.mkdir(exist_ok=True)
     losses = (images - subset.images).abs().mean(dim=(1, 2, 3)).tolist()
     rows = [dict(sample, l1=loss) for sample, loss in zip(subset.samples, losses)]
+    if thresholds is not None:
+        for row, image, target in zip(rows, images, subset.images):
+            row.update(reconstruction_metrics(image, target, thresholds))
     if reader is not None:
         predictions = _reader_predictions(reader, images, batch_size, device)
         intended = [sample["intended_word"] for sample in rows]
         matches = [i for i, (pred, ref) in enumerate(zip(predictions, intended)) if pred == ref]
         misses = [i for i, (pred, ref) in enumerate(zip(predictions, intended)) if pred != ref]
-        edits, characters = corpus_character_counts(zip(intended, predictions))
-        entry["reader"] = {"cer": edits / characters, "exact_matches": len(matches), "samples": len(rows)}
+        entry["reader"] = _reader_summary(intended, predictions)
         for sample, prediction in zip(rows, predictions):
             sample["reader_prediction"] = prediction
         for label, group in (("reader-matches", matches), ("reader-misses", misses)):
@@ -210,6 +249,10 @@ def _save_curve(out_dir, history):
     axes = figure.subplots()
     epochs = [row["epoch"] for row in history]
     axes.plot(epochs, [row["fit_l1"] for row in history], label="Fixed subset after epoch")
+    if "validation_l1" in history[0]:
+        axes.plot(epochs, [row["validation_l1"] for row in history], label="Validation L1")
+        axes.plot(epochs, [row["reconstruction"]["balanced_l1"] for row in history],
+                  label="Fixed subset balanced L1")
     if len(history) > 1:
         axes.plot(epochs[1:], [row["train_l1"] for row in history[1:]], label="Training batches")
     axes.set(xlabel="Epoch", ylabel="Mean absolute pixel error", title="S3 reconstruction")
@@ -250,10 +293,104 @@ def _save_epoch(checkpoint_dir, state):
         old.unlink()
 
 
+def prepare_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg,
+                              original_subset, reader_checkpoint):
+    """Rebuild the original fit subset and a separate, fixed validation subset."""
+    settings = cfg["s3_reconstruction"]
+    seed, batch_size, lr = settings["seed"], settings["batch_size"], settings["lr"]
+    betas = settings["betas"]
+    if (
+        type(batch_size) is not int or batch_size < 1 or S3_SAMPLE_COUNT % batch_size
+        or type(seed) is not int or not 0 <= seed < 2**64 or not isfinite(lr) or lr <= 0
+        or len(betas) != 2 or not all(0 <= value < 1 for value in betas)
+    ):
+        raise ValueError("Invalid reconstruction optimizer or batch settings.")
+    steps_per_epoch = S3_SAMPLE_COUNT // batch_size
+    max_epochs = settings["max_epochs"]
+    if type(max_epochs) is not int or max_epochs < 1:
+        raise ValueError("The maximum epoch budget must be a positive integer.")
+    milestones = settings["milestone_updates"]
+    if (
+        not milestones or any(type(step) is not int or step <= 0 or step % steps_per_epoch for step in milestones)
+        or milestones != sorted(set(milestones)) or milestones[-1] != max_epochs * steps_per_epoch
+    ):
+        raise ValueError("Use increasing whole-epoch milestones ending at the maximum update budget.")
+    ink, saturation = settings["ink_threshold"], settings["saturation_threshold"]
+    if not -1 < ink < 1 or not 0 < saturation < 1:
+        raise ValueError("Invalid ink or saturation threshold.")
+
+    dataset, split_hash, audit_hash = _verify_inputs(root, train_manifest, val_manifest, ink_audit, cfg)
+    subset = prepare_subset(dataset, cfg, seed)
+    reader_hash = sha256(Path(reader_checkpoint).read_bytes()).hexdigest()
+    source_bytes = Path(original_subset).read_bytes()
+    source = json.loads(source_bytes)
+    baseline = {
+        "split_hash": split_hash, "ink_audit_sha256": audit_hash, "subset_sha256": subset.fingerprint(),
+        "seed": seed, "model_config": {key: cfg[key] for key in MODEL_KEYS}, "reader_sha256": reader_hash,
+    }
+    if source["samples"] != subset.samples or any(source["identity"].get(key) != value
+                                                  for key, value in baseline.items()):
+        raise ValueError("The original 200-sample manifest, tensors, split, audit, or Reader do not match.")
+
+    audit = json.loads(Path(ink_audit).read_bytes())
+    val_dataset = IAMWordDataset(val_manifest, "val", cfg, root=iam_root(root),
+                                 invalid_ids=audit["exclusions"]["val"])
+    validation = prepare_subset(val_dataset, cfg, seed, sample_count=settings["validation_samples"])
+    identity = {
+        **baseline, "original_subset_sha256": sha256(source_bytes).hexdigest(),
+        "validation_subset_sha256": validation.fingerprint(),
+        "batch_size": batch_size, "learning_rate": lr, "betas": list(betas),
+        "loss_mode": "balanced-l1", "ink_threshold": ink, "saturation_threshold": saturation,
+        "max_epochs": max_epochs, "steps_per_epoch": steps_per_epoch, "milestone_updates": milestones,
+    }
+    return ReconstructionInputs(subset, validation, identity)
+
+
+def _save_reconstruction_epoch(directory, state):
+    epoch = state["epoch"]
+    save_reader_checkpoint(directory / f"epoch-{epoch:05d}.pt", state)
+    _retain_reconstruction_checkpoint(directory, state)
+    for old in sorted(directory.glob("epoch-*.pt"))[:-3]:
+        old.unlink()
+
+
+def _retain_reconstruction_checkpoint(directory, state):
+    epoch, step = state["epoch"], state["step"]
+    if epoch == state["best_validation_epoch"]:
+        save_reader_checkpoint(directory / "best-validation.pt", state)
+    if step in state["identity"]["milestone_updates"]:
+        milestones = directory / "milestones"
+        milestones.mkdir(exist_ok=True)
+        destination = milestones / f"step-{step:05d}.pt"
+        if not destination.exists():
+            save_reader_checkpoint(destination, state)
+
+
+def run_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir,
+                          *, original_subset, reader_checkpoint, target_updates, resume=False, device=None):
+    """Start a fresh balanced-L1 fit or extend this run to a configured milestone."""
+    checkpoints = sorted(Path(checkpoint_dir).glob("epoch-*.pt"))
+    if resume and not checkpoints:
+        raise ValueError("Resume requires an epoch checkpoint from this reconstruction run.")
+    if not resume and any(path.exists() and any(path.iterdir()) for path in map(Path, (out_dir, checkpoint_dir))):
+        raise ValueError("Start fresh in empty directories or explicitly resume this run.")
+    prepared = prepare_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg,
+                                         original_subset, reader_checkpoint)
+    identity = prepared.identity
+    if type(target_updates) is not int or target_updates not in identity["milestone_updates"]:
+        raise ValueError("Target updates must be a configured reconstruction milestone.")
+    return run_s3(
+        root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir,
+        epochs=target_updates // identity["steps_per_epoch"], batch_size=identity["batch_size"],
+        learning_rate=identity["learning_rate"], seed=identity["seed"], preview_every=identity["max_epochs"],
+        reader_checkpoint=reader_checkpoint, device=device, _reconstruction=prepared,
+    )
+
+
 def run_s3(
     root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir, *,
     epochs=None, batch_size=None, learning_rate=None, seed=None, preview_every=None,
-    reader_checkpoint=None, device=None, _diagnostic=None,
+    reader_checkpoint=None, device=None, _diagnostic=None, _reconstruction=None,
 ):
     """Fit S3 or resume it to a total epoch budget. Read only development inputs.
 
@@ -278,25 +415,28 @@ def run_s3(
     out_dir, checkpoint_dir = Path(out_dir).resolve(), Path(checkpoint_dir).resolve()
     if out_dir.is_relative_to(checkpoint_dir) or checkpoint_dir.is_relative_to(out_dir):
         raise ValueError("Use separate directories for S3 results and checkpoints.")
-    dataset, split_hash, audit_hash = _verify_inputs(root, train_manifest, val_manifest, ink_audit, cfg)
-    sample_count = S3_SAMPLE_COUNT if _diagnostic is None else _diagnostic["sample_count"]
-    subset = prepare_subset(dataset, cfg, seed, sample_count=sample_count)
-    reader_hash = sha256(Path(reader_checkpoint).read_bytes()).hexdigest() if reader_checkpoint else None
-    identity = {
-        "split_hash": split_hash, "ink_audit_sha256": audit_hash, "subset_sha256": subset.fingerprint(),
-        "seed": seed, "batch_size": batch_size, "learning_rate": learning_rate,
-        "model_config": {key: cfg[key] for key in (
-            "max_len", "emb_dim", "style_dim", "noise_dim", "canvas_h", "canvas_w",
-        )},
-        "reader_sha256": reader_hash,
-    }
-    if _diagnostic is not None:
-        identity["diagnostic"] = _diagnostic
+    if _reconstruction is None:
+        dataset, split_hash, audit_hash = _verify_inputs(root, train_manifest, val_manifest, ink_audit, cfg)
+        sample_count = S3_SAMPLE_COUNT if _diagnostic is None else _diagnostic["sample_count"]
+        subset = prepare_subset(dataset, cfg, seed, sample_count=sample_count)
+        reader_hash = sha256(Path(reader_checkpoint).read_bytes()).hexdigest() if reader_checkpoint else None
+        identity = {
+            "split_hash": split_hash, "ink_audit_sha256": audit_hash, "subset_sha256": subset.fingerprint(),
+            "seed": seed, "batch_size": batch_size, "learning_rate": learning_rate,
+            "model_config": {key: cfg[key] for key in MODEL_KEYS}, "reader_sha256": reader_hash,
+        }
+        if _diagnostic is not None:
+            identity["diagnostic"] = _diagnostic
+        loss_settings = _diagnostic
+    else:
+        subset, identity = _reconstruction.train, _reconstruction.identity
+        loss_settings = identity
 
     checkpoints = sorted(checkpoint_dir.glob("epoch-*.pt"))
     manifest_path = out_dir / "subset.json"
+    manifest = {"identity": identity, "conditioning": CONDITIONING, "samples": subset.samples}
     if manifest_path.is_file():
-        if not checkpoints or json.loads(manifest_path.read_text())["identity"] != identity:
+        if not checkpoints or json.loads(manifest_path.read_text()) != manifest:
             raise ValueError("The S3 output directory belongs to a different run or its checkpoints are missing.")
     elif out_dir.exists() and any(out_dir.iterdir()):
         raise ValueError("Use an empty results directory or the original S3 run directory.")
@@ -315,16 +455,29 @@ def run_s3(
     order_rng = torch.Generator().manual_seed(seed)
     torch.manual_seed(seed)
     model = Generator(cfg).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, betas=tuple(identity.get("betas", (0.9, 0.999))))
     reader = load_frozen_reader(reader_checkpoint, device, bind_loss=False) if reader_checkpoint else None
     inputs = tuple(tensor.to(device) for tensor in (subset.ids, subset.masks, subset.styles, subset.noise))
     targets = subset.images.to(device)
+    if _reconstruction is not None:
+        validation = _reconstruction.validation
+        val_inputs = tuple(t.to(device) for t in (validation.ids, validation.masks, validation.styles, validation.noise))
+        validation_manifest = {
+            "split_hash": identity["split_hash"], "subset_sha256": identity["validation_subset_sha256"],
+            "samples": validation.samples,
+        }
+        validation_path = out_dir / "validation_subset.json"
+        if validation_path.exists() and json.loads(validation_path.read_text()) != validation_manifest:
+            raise ValueError("The saved validation subset differs from the verified validation crops.")
+        intended = [sample["intended_word"] for sample in subset.samples]
+        reader_ground_truth = _reader_summary(intended, _reader_predictions(reader, subset.images, batch_size, device))
     count = sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad)
     gpu = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     if gpu:
         torch.cuda.reset_peak_memory_stats(device)
 
     history, step, start_epoch, best_epoch, best_fit = [], 0, 0, 0, float("inf")
+    best_val_epoch, best_val = 0, float("inf")
     step_metrics = []
     if state is not None:
         model.load_state_dict(state["model"])
@@ -336,17 +489,35 @@ def run_s3(
         torch.set_rng_state(state["torch_rng"])
         if gpu and state["cuda_rng"] is not None:
             torch.cuda.set_rng_state(state["cuda_rng"], device)
-        if start_epoch == best_epoch:
+        if _reconstruction is not None:
+            best_val_epoch, best_val = state["best_validation_epoch"], state["best_validation_l1"]
+            random.setstate(state["python_rng"])
+            if (
+                step != start_epoch * identity["steps_per_epoch"]
+                or (history[-1]["epoch"], history[-1]["step"]) != (start_epoch, step)
+                or checkpoints[-1].name != f"epoch-{start_epoch:05d}.pt"
+            ):
+                raise ValueError("The checkpoint epoch and optimizer counters disagree.")
+            if (
+                any(int(slot["step"]) != step for slot in optimizer.state.values())
+                or any(group["lr"] != learning_rate or list(group["betas"]) != identity["betas"]
+                       for group in optimizer.param_groups)
+            ):
+                raise ValueError("The saved Adam options or counters differ from the run identity.")
+            _retain_reconstruction_checkpoint(checkpoint_dir, state)
+        elif start_epoch == best_epoch:
             save_reader_checkpoint(checkpoint_dir / "best-fit.pt", state)
         print(f"S3 resumed at epoch {start_epoch}, optimizer step {step}.", flush=True)
+    elif _reconstruction is not None:
+        random.seed(seed)
 
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"S3 on {gpu or device} with {len(subset.samples)} fixed examples and {count:,} trainable parameters.",
           flush=True)
 
-    def record_epoch(epoch, train_l1, seconds, images):
-        nonlocal best_epoch, best_fit
+    def record_epoch(epoch, train_l1, seconds, images, train_objective=None, last_gradients=None):
+        nonlocal best_epoch, best_fit, best_val_epoch, best_val
         fit_l1 = F.l1_loss(images, subset.images).item()
         if not isfinite(fit_l1):
             raise RuntimeError(f"S3 produced nonfinite reconstructions at epoch {epoch}.")
@@ -358,6 +529,19 @@ def run_s3(
         }
         if _diagnostic is not None:
             entry["reconstruction"] = _image_metrics(images, subset.images, _diagnostic)
+        if _reconstruction is not None:
+            validation_started = perf_counter()
+            validation_images = _fit_images(model, val_inputs, batch_size)
+            val_l1 = F.l1_loss(validation_images, validation.images).item()
+            if not isfinite(val_l1):
+                raise RuntimeError(f"S3 produced nonfinite validation images at epoch {epoch}.")
+            if val_l1 < best_val:
+                best_val_epoch, best_val = epoch, val_l1
+            entry.update(
+                validation_l1=val_l1, validation_seconds=perf_counter() - validation_started,
+                reconstruction=reconstruction_metrics(images, subset.images, identity),
+                train_balanced_l1=train_objective, last_gradient_l2=last_gradients, device=str(device),
+            )
         history.append(entry)
         epoch_state = {
             "identity": identity, "config": cfg, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
@@ -367,12 +551,20 @@ def run_s3(
         }
         if _diagnostic is not None:
             epoch_state["step_metrics"] = step_metrics
-        _save_epoch(checkpoint_dir, epoch_state)
+        if _reconstruction is None:
+            _save_epoch(checkpoint_dir, epoch_state)
+        else:
+            epoch_state.update(python_rng=random.getstate(), best_validation_epoch=best_val_epoch,
+                               best_validation_l1=best_val)
+            _save_reconstruction_epoch(checkpoint_dir, epoch_state)
         if _diagnostic is not None:
             atomic_json(out_dir / "step_metrics.json", step_metrics)
 
     def publish(epoch, images, *, export=False):
-        _save_evidence(out_dir, history[-1], subset, images, reader, batch_size, device, export=export)
+        snapshot = f"step-{step:05d}" if _reconstruction is not None else None
+        evidence = dict(history[-1]) if _reconstruction is not None else history[-1]
+        _save_evidence(out_dir, evidence, subset, images, reader, batch_size, device, export=export,
+                       snapshot=snapshot, thresholds=identity if _reconstruction is not None else None)
         _save_curve(out_dir, history)
         report = {
             "s3_status": "pending_visual_review", "identity": identity, "conditioning": CONDITIONING,
@@ -384,6 +576,16 @@ def run_s3(
         }
         if _diagnostic is not None:
             report["s3_status"] = "diagnostic_only"
+        if _reconstruction is not None:
+            report.pop("preview_every")
+            report.update(
+                requested_total_epochs=identity["max_epochs"], completed_updates=step,
+                stage_target_epoch=epochs, best_validation_epoch=best_val_epoch, best_validation_l1=best_val,
+                reader_generated=evidence["reader"], reader_ground_truth=reader_ground_truth,
+                validation_seconds=sum(row["validation_seconds"] for row in history),
+            )
+            if step in identity["milestone_updates"]:
+                atomic_json(out_dir / snapshot / "s3_report.json", report)
         atomic_json(out_dir / "s3_report.json", report)
         return report
 
@@ -393,10 +595,24 @@ def run_s3(
         record_epoch(0, None, perf_counter() - epoch_started, initial)
 
     if not manifest_path.exists():
-        atomic_json(manifest_path, {"identity": identity, "conditioning": CONDITIONING, "samples": subset.samples})
+        atomic_json(manifest_path, manifest)
+    if _reconstruction is not None and not validation_path.exists():
+        atomic_json(validation_path, validation_manifest)
 
     if state is None:
         publish(0, initial)
+    elif _reconstruction is not None:
+        if start_epoch == 0 or step in identity["milestone_updates"]:
+            saved_report = out_dir / f"step-{step:05d}" / "s3_report.json"
+            if saved_report.is_file():
+                report = json.loads(saved_report.read_text())
+                if report["identity"] != identity or report["completed_updates"] != step:
+                    raise ValueError("The saved milestone report differs from the verified checkpoint.")
+                atomic_json(out_dir / "s3_report.json", report)
+            else:
+                report = publish(start_epoch, _fit_images(model, inputs, batch_size), export=start_epoch > 0)
+            if start_epoch == epochs:
+                return report
     elif start_epoch == 0 or start_epoch % preview_every == 0 or start_epoch == epochs:
         report = publish(start_epoch, _fit_images(model, inputs, batch_size), export=start_epoch == epochs)
         if start_epoch == epochs:
@@ -406,13 +622,15 @@ def run_s3(
         epoch_started = perf_counter()
         model.train()
         total_loss = 0.0
+        total_objective = 0.0
+        last_gradients = None
         for indices in torch.randperm(len(subset.samples), generator=order_rng).split(batch_size):
             indices = indices.to(device)
             optimizer.zero_grad(set_to_none=True)
             generated = model(*(tensor[indices] for tensor in inputs))
             target_batch = targets[indices]
-            if _diagnostic is not None and _diagnostic["loss_mode"] == "balanced-l1":
-                loss = _balanced_l1(generated, target_batch, _diagnostic["ink_threshold"])
+            if loss_settings is not None and loss_settings["loss_mode"] == "balanced-l1":
+                loss = _balanced_l1(generated, target_batch, loss_settings["ink_threshold"])
             else:
                 loss = F.l1_loss(generated, target_batch)
             if not torch.isfinite(loss):
@@ -432,6 +650,16 @@ def run_s3(
                     "batch_before_update": metrics, "gradient_l2_before_update": grad_norms,
                 })
                 batch_l1 = metrics["l1"]
+            if _reconstruction is not None:
+                total_objective += batch_l1 * indices.numel()
+                batch_l1 = F.l1_loss(generated.detach(), target_batch).item()
+                if (step + 1) % identity["steps_per_epoch"] == 0:
+                    last_gradients = {
+                        "generator": _gradient_norm(model), "output_conv": _gradient_norm(model.decoder[-2]),
+                        "text_encoder": _gradient_norm(model.text_encoder),
+                    }
+                    if not all(isfinite(norm) for norm in last_gradients.values()):
+                        raise RuntimeError(f"Nonfinite S3 gradient norm at update {step + 1}.")
             optimizer.step()
             step += 1
             total_loss += batch_l1 * indices.numel()
@@ -444,9 +672,12 @@ def run_s3(
                                export=False, snapshot=f"step-{step:05d}")
                 model.train()
         images = _fit_images(model, inputs, batch_size)
-        record_epoch(epoch, total_loss / len(subset.samples), perf_counter() - epoch_started, images)
+        record_epoch(epoch, total_loss / len(subset.samples), perf_counter() - epoch_started, images,
+                     total_objective / len(subset.samples), last_gradients)
         print(f"S3 epoch {epoch}/{epochs} · fit L1 {history[-1]['fit_l1']:.5f} · optimizer step {step}", flush=True)
-        if epoch % preview_every == 0 or epoch == epochs:
+        if _reconstruction is not None and step in identity["milestone_updates"]:
+            report = publish(epoch, images, export=True)
+        elif _reconstruction is None and (epoch % preview_every == 0 or epoch == epochs):
             report = publish(epoch, images, export=epoch == epochs)
 
     print("S3 budget reached. Review the real and generated grids for recognizable intended words.", flush=True)
