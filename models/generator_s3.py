@@ -18,8 +18,9 @@ from data.loader import IAMWordDataset, iam_root
 from data.preprocess import to_grayscale
 from data.smoke_loader import atomic_json, development_split
 from evaluation.metrics import corpus_character_counts
-from models.generator import Generator
+from models.generator import Generator, SPATIAL_VARIANTS
 from models.reader import decode_ctc, load_frozen_reader, save_reader_checkpoint
+from models.s3_evidence import save_blind_review, spatial_metrics
 
 
 S3_SAMPLE_COUNT = 200
@@ -299,8 +300,13 @@ def _save_epoch(checkpoint_dir, state):
 
 
 def prepare_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg,
-                              original_subset, reader_checkpoint):
+                              original_subset, reader_checkpoint, *,
+                              spatial_conditioning="baseline", comparison_subset=None):
     """Rebuild the original fit subset and a separate, fixed validation subset."""
+    if spatial_conditioning not in SPATIAL_VARIANTS:
+        raise ValueError(f"Choose spatial_conditioning from {SPATIAL_VARIANTS}.")
+    if spatial_conditioning == "global-residual" and comparison_subset is None:
+        raise ValueError("The residual reconstruction requires the previous 200-word baseline manifest.")
     settings = cfg["s3_reconstruction"]
     seed, batch_size, lr = settings["seed"], settings["batch_size"], settings["lr"]
     betas = settings["betas"]
@@ -348,6 +354,18 @@ def prepare_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg
         "loss_mode": "balanced-l1", "ink_threshold": ink, "saturation_threshold": saturation,
         "max_epochs": max_epochs, "steps_per_epoch": steps_per_epoch, "milestone_updates": milestones,
     }
+    if comparison_subset is not None:
+        comparison_bytes = Path(comparison_subset).read_bytes()
+        comparison = json.loads(comparison_bytes)
+        comparison_identity = dict(comparison["identity"])
+        model_config = dict(comparison_identity["model_config"])
+        variant = model_config.pop("spatial_conditioning", "baseline")
+        comparison_identity["model_config"] = model_config
+        if variant != "baseline" or comparison_identity != identity or comparison["samples"] != subset.samples:
+            raise ValueError("The previous baseline does not match the verified crops, validation, Reader or training settings.")
+        identity["comparison_subset_sha256"] = sha256(comparison_bytes).hexdigest()
+    if spatial_conditioning != "baseline":
+        identity["model_config"] = {**identity["model_config"], "spatial_conditioning": spatial_conditioning}
     return ReconstructionInputs(subset, validation, identity)
 
 
@@ -372,7 +390,8 @@ def _retain_reconstruction_checkpoint(directory, state):
 
 
 def run_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir,
-                          *, original_subset, reader_checkpoint, target_updates, resume=False, device=None):
+                          *, original_subset, reader_checkpoint, target_updates, resume=False, device=None,
+                          spatial_conditioning="baseline", comparison_subset=None):
     """Start a fresh balanced-L1 fit or extend this run to a configured milestone."""
     checkpoints = sorted(Path(checkpoint_dir).glob("epoch-*.pt"))
     if resume and not checkpoints:
@@ -380,10 +399,14 @@ def run_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg, ou
     if not resume and any(path.exists() and any(path.iterdir()) for path in map(Path, (out_dir, checkpoint_dir))):
         raise ValueError("Start fresh in empty directories or explicitly resume this run.")
     prepared = prepare_s3_reconstruction(root, train_manifest, val_manifest, ink_audit, cfg,
-                                         original_subset, reader_checkpoint)
+                                         original_subset, reader_checkpoint,
+                                         spatial_conditioning=spatial_conditioning,
+                                         comparison_subset=comparison_subset)
     identity = prepared.identity
     if type(target_updates) is not int or target_updates not in identity["milestone_updates"]:
         raise ValueError("Target updates must be a configured reconstruction milestone.")
+    if spatial_conditioning != "baseline":
+        cfg = {**cfg, "spatial_conditioning": spatial_conditioning}
     return run_s3(
         root, train_manifest, val_manifest, ink_audit, cfg, out_dir, checkpoint_dir,
         epochs=target_updates // identity["steps_per_epoch"], batch_size=identity["batch_size"],
@@ -459,7 +482,8 @@ def run_s3(
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     order_rng = torch.Generator().manual_seed(seed)
     torch.manual_seed(seed)
-    model = Generator(cfg).to(device)
+    model = Generator(identity["model_config"]).to(device)
+    residual_reconstruction = _reconstruction is not None and model.spatial_conditioning == "global-residual"
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, betas=tuple(identity.get("betas", (0.9, 0.999))))
     reader = load_frozen_reader(reader_checkpoint, device, bind_loss=False) if reader_checkpoint else None
     inputs = tuple(tensor.to(device) for tensor in (subset.ids, subset.masks, subset.styles, subset.noise))
@@ -518,8 +542,8 @@ def run_s3(
 
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
-    print(f"S3 on {gpu or device} with {len(subset.samples)} fixed examples and {count:,} trainable parameters.",
-          flush=True)
+    print(f"S3 {model.spatial_conditioning} on {gpu or device} with {len(subset.samples)} fixed examples "
+          f"and {count:,} trainable parameters.", flush=True)
 
     def record_epoch(epoch, train_l1, seconds, images, train_objective=None, last_gradients=None):
         nonlocal best_epoch, best_fit, best_val_epoch, best_val
@@ -570,6 +594,17 @@ def run_s3(
         evidence = dict(history[-1]) if _reconstruction is not None else history[-1]
         _save_evidence(out_dir, evidence, subset, images, reader, batch_size, device, export=export,
                        snapshot=snapshot, thresholds=identity if _reconstruction is not None else None)
+        if residual_reconstruction:
+            folder = out_dir / snapshot
+            right = spatial_metrics(subset, images, identity)
+            atomic_json(folder / "spatial_metrics.json", {"epoch": epoch, "step": step, **right})
+            if export:
+                save_blind_review(
+                    folder / "blind-review",
+                    (({key: sample[key] for key in ("sample_id", "intended_word", "writer_id")},
+                      folder / "generated" / f"{sample['sample_id']}.png") for sample in subset.samples),
+                    seed=f"{identity['subset_sha256']}:{step}",
+                )
         _save_curve(out_dir, history)
         report = {
             "s3_status": "pending_visual_review", "identity": identity, "conditioning": CONDITIONING,
@@ -589,6 +624,9 @@ def run_s3(
                 reader_generated=evidence["reader"], reader_ground_truth=reader_ground_truth,
                 validation_seconds=sum(row["validation_seconds"] for row in history),
             )
+            if residual_reconstruction:
+                report.update(spatial_conditioning=model.spatial_conditioning, right_region=right["right_region"],
+                              right_region_cohorts=right["cohorts"])
             if step in identity["milestone_updates"]:
                 atomic_json(out_dir / snapshot / "s3_report.json", report)
         atomic_json(out_dir / "s3_report.json", report)

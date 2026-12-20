@@ -58,6 +58,24 @@ def test_preflight_verifies_frozen_cohorts_and_region_metrics(comparison):
         spatial.prepare_spatial_comparison(*args[:-1], source)
 
 
+def test_spatial_metrics_categorize_formal_targets_from_legacy_reach():
+    images = torch.ones(3, 1, 32, 128)
+    images[0, :, 1, 80] = -1
+    real = SimpleNamespace(images=images, samples=[
+        {"intended_word": "one"}, {"intended_word": "are"}, {"intended_word": "quickly"},
+    ])
+    predicted = images.clone()
+    predicted[1, :, 1, 80] = -1
+    metrics = spatial.spatial_metrics(real, predicted, {"ink_threshold": 0.5})
+    assert [row["cohort"] for row in metrics["samples"]] == [
+        "ink_beyond_limit", "blank_beyond_limit", "no_unreachable_columns",
+    ]
+    assert metrics["cohorts"]["ink_beyond_limit"]["ink_iou"] == 1
+    assert metrics["cohorts"]["blank_beyond_limit"]["extra_ink_fraction"] == pytest.approx(1 / (32 * 48))
+    assert metrics["cohorts"]["no_unreachable_columns"]["ink_iou"] is None
+    assert metrics["right_region"]["ink_iou"] == 0.5
+
+
 def test_paired_stages_recover_one_arm_and_resume_mid_epoch(comparison, monkeypatch):
     args, source = comparison
     root = args[-1]

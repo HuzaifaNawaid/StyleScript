@@ -168,3 +168,71 @@ def test_reconstruction_milestones_recovery_and_frozen_reader(reconstruction, tm
     assert reader_calls
     assert options["reader_checkpoint"].read_bytes() == reader_before
     assert options["original_subset"].read_bytes() == original_before
+
+
+def test_residual_reconstruction_verifies_baseline_and_exports_blind_evidence(reconstruction, tmp_path):
+    args, options, _ = reconstruction
+    baseline = s3.prepare_s3_reconstruction(*args, **options)
+    prior_dir = tmp_path / "seed45-balanced-l1-200"
+    prior_dir.mkdir()
+    prior = prior_dir / "subset.json"
+    prior_manifest = {"identity": baseline.identity, "samples": baseline.train.samples}
+    prior.write_text(json.dumps(prior_manifest))
+    previous_bytes = prior.read_bytes()
+    residual_options = {**options, "comparison_subset": prior, "spatial_conditioning": "global-residual"}
+    ready = s3.prepare_s3_reconstruction(*args, **residual_options)
+    assert ready.identity["subset_sha256"] == baseline.identity["subset_sha256"]
+    assert ready.identity["validation_subset_sha256"] == baseline.identity["validation_subset_sha256"]
+    assert ready.identity["comparison_subset_sha256"] == sha256(previous_bytes).hexdigest()
+    assert "spatial_conditioning" not in baseline.identity["model_config"]
+    assert ready.identity["model_config"]["spatial_conditioning"] == "global-residual"
+
+    prior_manifest["identity"]["validation_subset_sha256"] = "wrong validation data"
+    prior.write_text(json.dumps(prior_manifest))
+    with pytest.raises(ValueError, match="previous baseline"):
+        s3.prepare_s3_reconstruction(*args, **residual_options)
+    prior.write_bytes(previous_bytes)
+    with pytest.raises(ValueError, match="baseline manifest"):
+        s3.prepare_s3_reconstruction(*args, **options, spatial_conditioning="global-residual")
+
+    out, checkpoints = tmp_path / "residual-results", tmp_path / "residual-checkpoints"
+    report = s3.run_s3_reconstruction(*args, out, checkpoints, **residual_options, target_updates=4, device="cpu")
+    assert report["spatial_conditioning"] == "global-residual"
+    assert report["trainable_parameters"] == 320_193
+    assert report["reader_generated"]["samples"] == 200 and report["completed_updates"] == 4
+    initial = torch.load(checkpoints / "epoch-00000.pt", weights_only=True)
+    with torch.random.fork_rng():
+        torch.manual_seed(45)
+        fresh = Generator(ready.identity["model_config"]).state_dict()
+    assert not initial["optimizer"]["state"]
+    assert all(torch.equal(tensor, initial["model"][key]) for key, tensor in fresh.items())
+    record = torch.load(checkpoints / "milestones" / "step-00004.pt", weights_only=True)
+    assert record["identity"] == ready.identity
+    assert record["config"]["spatial_conditioning"] == "global-residual"
+    assert {int(slot["step"]) for slot in record["optimizer"]["state"].values()} == {4}
+
+    milestone = out / "step-00004"
+    region = json.loads((milestone / "spatial_metrics.json").read_text())
+    assert len(region["samples"]) == 200
+    assert region["right_region"] == report["right_region"]
+    assert region["cohorts"] == report["right_region_cohorts"]
+    assert len(list(milestone.glob("comparison-*.png"))) == 10
+    blind = milestone / "blind-review"
+    assert len(list(blind.glob("sheet-*.png"))) == 13
+    for name in ("transcriptions.csv", "answer-key.csv"):
+        with (blind / name).open() as stream:
+            rows = list(csv.DictReader(stream))
+        assert [int(row["number"]) for row in rows] == list(range(1, 201))
+    assert {row["sample_id"] for row in rows} == {row["sample_id"] for row in ready.train.samples}
+    transcription = blind / "transcriptions.csv"
+    with transcription.open("a") as stream:
+        stream.write("preserve review notes\n")
+
+    with pytest.raises(ValueError, match="different run"):
+        s3.run_s3_reconstruction(*args, out, checkpoints, **options, target_updates=16, resume=True, device="cpu")
+    resumed = s3.run_s3_reconstruction(
+        *args, out, checkpoints, **residual_options, target_updates=16, resume=True, device="cpu",
+    )
+    assert resumed["completed_updates"] == 16 and resumed["identity"] == record["identity"]
+    assert transcription.read_text().endswith("preserve review notes\n")
+    assert prior.read_bytes() == previous_bytes
