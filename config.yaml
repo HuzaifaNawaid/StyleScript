@@ -49,5 +49,17 @@ s3_diagnostic:
   preview_steps: [1, 4, 8, 16, 24, 32, 48, 64]
   ink_threshold: 0.5
   saturation_threshold: 0.99
+# S3 stroke memorization diagnostics. The single-word arm uses the first crop.
+s3_memorization:
+  updates: 1000
+  seed: 45
+  lr: 0.0002
+  preview_updates: [10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
+  probe_word: tog
+  targets:
+    - {sample_id: g04-060-05-02, intended_word: got}
+    - {sample_id: b04-154-02-03, intended_word: out}
+    - {sample_id: b06-004-06-01, intended_word: the}
+    - {sample_id: a03-037-05-00, intended_word: one}
 # Other modules add: lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir
