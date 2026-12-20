@@ -72,5 +72,30 @@ s3_memorization:
     - {sample_id: b04-154-02-03, intended_word: out}
     - {sample_id: b06-004-06-01, intended_word: the}
     - {sample_id: a03-037-05-00, intended_word: one}
+# Paired S3 diagnostic for the Generator's horizontal conditioning reach
+s3_spatial_comparison:
+  seed: 45
+  lr: 0.0002
+  betas: [0.9, 0.999]
+  batch_size: 4
+  milestone_updates: [0, 250, 500, 1000, 2000, 4000]
+  recovery_every: 100
+  targets:
+    - {sample_id: h02-022-01-01, intended_word: we, cohort: wide}
+    - {sample_id: f07-076a-01-03, intended_word: so, cohort: wide}
+    - {sample_id: f01-143-00-01, intended_word: so, cohort: narrow}
+    - {sample_id: a06-057-00-02, intended_word: to, cohort: narrow}
+    - {sample_id: l01-187-01-07, intended_word: one, cohort: wide}
+    - {sample_id: a06-152-03-04, intended_word: are, cohort: wide}
+    - {sample_id: m03-006-01-06, intended_word: are, cohort: narrow}
+    - {sample_id: g04-060-05-02, intended_word: got, cohort: narrow}
+    - {sample_id: a01-122u-03-07, intended_word: have, cohort: wide}
+    - {sample_id: a05-094-06-02, intended_word: were, cohort: wide}
+    - {sample_id: g06-045c-02-09, intended_word: that, cohort: narrow}
+    - {sample_id: g06-018b-08-00, intended_word: damp, cohort: narrow}
+    - {sample_id: b01-073-04-00, intended_word: would, cohort: wide}
+    - {sample_id: d04-047-02-05, intended_word: solve, cohort: wide}
+    - {sample_id: h02-040-04-00, intended_word: drugs, cohort: narrow}
+    - {sample_id: e07-108-08-02, intended_word: quite, cohort: narrow}
 # Other modules add: lr_g, lr_d, betas,
 # lambda_adv, lambda_style, lambda_text, ckpt_dir

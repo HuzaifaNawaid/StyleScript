@@ -1,0 +1,26 @@
+# Module 2 · Generator spatial-conditioning comparison
+
+## Approved architectural refinement
+
+The original Generator masks whole character-position features before two local Conv1d layers. A three-letter input influences context positions through index 4, interpolated column 8, and output column 79 on the 128-pixel canvas. The legacy right-edge limits for lengths 2, 3, 4 and 5 are 63, 79, 87 and 103, with zero-based coordinates.
+
+`Generator(cfg)` defaults to `spatial_conditioning: baseline`. The optional `global-residual` variant adds a position-weighted, mask-aware summary of contextual features to the 16 interpolated columns. It learns a separate gain for each channel and column. The gains start at 0.05–0.15 across the columns. They add 2,048 parameters, taking the Generator from 318,145 to 320,193. Existing state dictionaries load strictly in baseline mode. The variant has its own checkpoint identity and requires its own config when loading. The eventual two-key inference checkpoint format can represent either variant with the matching model config.
+
+This adds a residual after interpolation in the SRS §4.5 starting design. It preserves the original ordered path, PAD invariance, the CNN model family, and the §6 tensor contracts. The 16-crop experiment is a targeted diagnosis. SRS §8.5 still calls for recognizable intended words in a separate 200-word reconstruction exercise. Record balanced L1 as the weighting used in this diagnostic and CPU execution as a compute deviation when used. The comparison uses only the reconstruction loss. The optional Reader runs frozen and under `no_grad`.
+
+## Run in Colab
+
+1. Make the updated `config.yaml`, `models/generator.py`, `models/generator_s3.py` and `models/generator_s3_spatial.py` available on the notebook checkout of `zaid/module2`. Open `notebooks/02_module2_s3_spatial_comparison.ipynb` in Colab. Select a CPU or GPU runtime. Cell 2 uses `S3_DEVICE = "auto"`. Explicit choices are `"cpu"` and `"cuda"`.
+2. Run **cells 1–9** to mount Drive and verify the Module 1 handoff. The input root is `MyDrive/StyleScript` and the writable root is `MyDrive/StyleScript_Module2`. The comparison reads the saved manifest at `outputs/m2-t3-s3/seed45-balanced-l1-200/subset.json` under the writable root.
+3. Run **cell 10** with `S3_RUN_NAME = "seed45-spatial-16"`, `S3_TARGET_UPDATES = 2000`, and `S3_RESUME = False` for a new comparison. Keep `S3_USE_READER = True` for supplementary Reader metrics, or select `False` before starting both arms. Expect a `PASS` confirming the 16 crops and their width criteria, plus the subset digest. Cell 10 is read-only. A wide crop has at least 10% of its target ink beyond its baseline limit, and a narrow crop has zero there.
+4. Run **cell 11** when ready to train. It runs baseline first, then global residual. Both start fresh with identical shared parameters. The same seed-45 audited crops, deterministic batches, fixed synthetic conditioning, balanced L1, batch size 4, and Adam at 0.0002 with betas (0.9, 0.999) are used in both arms. Outputs are saved at updates **0, 250, 500, 1,000, 2,000, and 4,000** as each milestone is reached.
+5. Run **cell 12**. Its default shows shuffled generated crops with neither labels nor variants visible. Fill `transcriptions.csv` before changing `S3_REVEAL_RESULTS = True` and rerunning cell 12 to see the answer key, paired grids, and metrics. Alter `S3_REVIEW_UPDATE` in cell 12 to review another completed milestone.
+6. To extend both arms to 4,000, set `S3_TARGET_UPDATES = 4000` and `S3_RESUME = True` in cell 10, then rerun **10–12**. After a disconnect, run **1–11** with the same target, run name, Reader setting and runtime type, using `S3_RESUME = True`. A completed arm keeps its saved state, an interrupted arm restores its latest checkpoint, and an arm that has yet to start begins with the original paired initialization. Keep the same PyTorch build and GPU model for a GPU resume.
+
+New Drive files go to `outputs/m2-t3-s3-spatial/<run-name>` and `checkpoints/m2-t3-s3-spatial/<run-name>`. Each arm keeps all milestone checkpoints and the three latest rolling recovery checkpoints. Recovery writes occur every 100 updates and at milestones. The checkpoint saves model, Adam, Torch RNG state, and the update cursor. The seed and epoch-indexed shuffle reconstruct the same batch order even at a mid-epoch checkpoint. Prior runs and the locked test split stay untouched.
+
+Each milestone includes paired grids, individual generated PNGs, whole-image reconstruction metrics, and `spatial_metrics.json`. Compare right-region precision, recall and IoU for the wide crops. Check the right-region extra ink fraction for narrow controls. Review endings and narrow controls visually before recommending an architecture. Per-crop Reader predictions are supplementary. The blind sheet covers all 32 arm/crop combinations.
+
+## Local tests with Module 3
+
+Extract just `models/style_encoder.py` and `models/writer_check.py` from the fetched `origin/amaan/module3` into a temporary directory with a `models/` subdirectory. Set `STYLESCRIPT_MODULE3_ROOT` to that directory when running pytest to exercise both variants with the actual Module 3 interfaces. The tests synthesize the reference tensors and a frozen Writer Check checkpoint. A normal Module 2 checkout can run the rest of the suite without those sources.

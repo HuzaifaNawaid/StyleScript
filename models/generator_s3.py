@@ -79,17 +79,22 @@ def prepare_subset(dataset: IAMWordDataset, cfg: dict, seed: int, *, sample_coun
     ]
     if len({row["sample_id"] for row in samples}) != sample_count:
         raise ValueError("S3 requires distinct sample IDs.")
+    return _cache_subset(dataset, cfg, seed, selected, samples)
+
+
+def _cache_subset(dataset, cfg, seed, selected, samples):
+    """Cache audited targets with the original synthetic writer and sample conditioning."""
     images, encoded, _ = zip(*(dataset.target_item(i) for i in selected))
     ids = torch.stack(encoded)
     styles = {
         writer: _gaussian(seed, "style", writer, (cfg["style_dim"],))
-        for writer in sorted({word.writer for word in words})
+        for writer in sorted({sample["writer_id"] for sample in samples})
     }
     noise_shape = (cfg["max_len"], cfg["noise_dim"])
     return S3Subset(
         samples, torch.stack(images), ids, ids.ne(0),
-        torch.stack([styles[word.writer] for word in words]),
-        torch.stack([_gaussian(seed, "noise", word.word_id, noise_shape) for word in words]),
+        torch.stack([styles[sample["writer_id"]] for sample in samples]),
+        torch.stack([_gaussian(seed, "noise", sample["sample_id"], noise_shape) for sample in samples]),
     )
 
 

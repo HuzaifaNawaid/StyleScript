@@ -7,6 +7,10 @@ from torch.nn import functional as F
 from models.text_encoder import TextEncoder
 
 
+SPATIAL_VARIANTS = ("baseline", "global-residual")
+DECODER_COLUMNS = 16
+
+
 class Generator(nn.Module):
     """Generate a batch of grayscale word canvases from the SRS inputs."""
 
@@ -18,6 +22,9 @@ class Generator(nn.Module):
         self.max_len = cfg["max_len"]
         self.style_dim = cfg["style_dim"]
         self.noise_dim = cfg["noise_dim"]
+        self.spatial_conditioning = cfg.get("spatial_conditioning", "baseline")
+        if self.spatial_conditioning not in SPATIAL_VARIANTS:
+            raise ValueError(f"Choose spatial_conditioning from {SPATIAL_VARIANTS}.")
         self.text_encoder = TextEncoder(cfg)
 
         projected_style_dim = 32
@@ -46,6 +53,13 @@ class Generator(nn.Module):
             nn.Conv2d(16, 1, kernel_size=3, padding=1),
             nn.Tanh(),
         )
+        self.register_parameter("column_gain", None)
+        if self.spatial_conditioning == "global-residual":
+            # Deterministic initialization keeps the shared weights and RNG stream matched.
+            gain = torch.linspace(0.05, 0.15, DECODER_COLUMNS).expand(channels, -1).clone()
+            self.column_gain = nn.Parameter(gain)
+            weights = 1 + torch.arange(self.max_len, dtype=torch.float32) / self.max_len
+            self.register_buffer("position_weights", weights.view(1, 1, -1), persistent=False)
         self.float()
 
     def forward(
@@ -79,7 +93,11 @@ class Generator(nn.Module):
         positions = torch.cat((text, style_per_position, noise.masked_fill(padding, 0.0)), dim=-1)
         features = self.position_projection(positions).relu().masked_fill(padding, 0.0)
         context = self.context(features.transpose(1, 2))
-        columns = F.interpolate(context, size=16, mode="linear", align_corners=False)
+        columns = F.interpolate(context, size=DECODER_COLUMNS, mode="linear", align_corners=False)
+        if self.column_gain is not None:
+            weights = self.position_weights * mask.unsqueeze(1)
+            summary = (context * weights).sum(dim=2, keepdim=True) / weights.sum(dim=2, keepdim=True).clamp_min(1)
+            columns = columns + summary * self.column_gain
         return self.decoder(columns.unsqueeze(2)).float()
 
 
