@@ -91,7 +91,7 @@ def evaluate(run, manifest):
         message += f" Correct slots {unique.correct.sum()/(10*n):.2%}. Complete sets {(unique.auto=='pass').mean():.2%}."
     frame.to_csv(run / "segmentation.csv", index=False)
     (run / "evaluation.html").write_text(
-        '<meta charset="utf-8"><h1>V9.1 automatic evaluation</h1><p>'
+        '<meta charset="utf-8"><h1>V10 automatic evaluation</h1><p>'
         + message
         + "</p>"
         + frame.to_html(index=False)

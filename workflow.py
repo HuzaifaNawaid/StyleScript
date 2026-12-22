@@ -5,7 +5,7 @@ import json
 import torch
 from PIL import Image
 import numpy as np
-from vision.boundary import BoundaryCutter as WordCutter
+from vision.consensus import ConsensusCutter as WordCutter
 from vision.page_builder import PageBuilder, PageLayout
 
 cutter = WordCutter(canvas_h=32, canvas_w=128, num_refs=10)
