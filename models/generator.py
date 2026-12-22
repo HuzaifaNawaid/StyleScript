@@ -4,7 +4,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from models.text_encoder import TextEncoder
+from models.text_encoder import TextEncoder, encode_word
 
 
 SPATIAL_VARIANTS = ("baseline", "global-residual")
@@ -99,6 +99,24 @@ class Generator(nn.Module):
             summary = (context * weights).sum(dim=2, keepdim=True) / weights.sum(dim=2, keepdim=True).clamp_min(1)
             columns = columns + summary * self.column_gain
         return self.decoder(columns.unsqueeze(2)).float()
+
+    @torch.inference_mode()
+    def generate_word(self, text: str, style: torch.Tensor, seed: int) -> torch.Tensor:
+        """Generate one [1,32,128] word with seeded noise on the model's device."""
+        ids, _, mask = encode_word(text, {"max_len": self.max_len})
+        if style.shape == (self.style_dim,):
+            style = style.unsqueeze(0)
+        device = self.style_projection.weight.device
+        rng = torch.Generator().manual_seed(seed)
+        noise = torch.randn(1, self.max_len, self.noise_dim, generator=rng, dtype=torch.float32, device="cpu")
+        return self(ids[None].to(device), mask[None].to(device), style.to(device), noise.to(device))[0]
+
+
+def load_generator(state_dict, cfg, device="cpu"):
+    """Build the configured architecture and strictly load its inference weights."""
+    model = Generator(cfg)
+    model.load_state_dict(state_dict, strict=True)
+    return model.to(device).eval().requires_grad_(False)
 
 
 if __name__ == "__main__":

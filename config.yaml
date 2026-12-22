@@ -97,5 +97,45 @@ s3_spatial_comparison:
     - {sample_id: d04-047-02-05, intended_word: solve, cohort: wide}
     - {sample_id: h02-040-04-00, intended_word: drugs, cohort: narrow}
     - {sample_id: e07-108-08-02, intended_word: quite, cohort: narrow}
-# Other modules add: lr_g, lr_d, betas,
-# lambda_adv, lambda_style, lambda_text, ckpt_dir
+# Module 3 shared setting: style_dim is defined in the Generator block above.
+style_groupnorm_groups: 8
+style_leaky_slope: 0.2
+writer_holdout_enabled: true
+writer_holdout_seed: 46
+writer_holdout_fraction: 0.1
+writer_holdout_top1_target: 0.25
+writer_s4_seed: 47
+writer_s4_writers: 5
+writer_s4_words_per_writer: 20
+writer_s4_batch_size: 32
+writer_s4_lr: 0.001
+writer_s4_max_epochs: 150
+writer_s4_acc_target: 0.98
+writer_train_seed: 48
+writer_train_batch_size: 64
+writer_train_epochs: 15
+writer_train_lr: 0.0002
+writer_train_words_per_writer_epoch: 100
+infer_checkpoint_name: stylescript_infer.pt
+study_seed: 49
+study_wilson_z: 1.959964
+study_min_raters: 20
+realism_pages_per_type: 4
+realism_gap_target_points: 15
+style_questions_per_rater: 4
+style_match_target: 0.60
+style_eval_ink_threshold: 0.5
+style_eval_profile_bins: 8
+style_eval_direction_bins: 8
+# Joint GAN defaults. Preserve baseline Generator defaults for the historical S3 runners.
+joint_gan:
+  spatial_conditioning: global-residual
+  seed: 50
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.5, 0.999]
+  lambda_adv: 1.0
+  lambda_style: 1.0
+  lambda_text: 1.0
+  recovery_every_updates: 100
+  validation_samples: 0  # 0 uses all eligible held-out crops in the run vocabulary

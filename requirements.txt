@@ -3,8 +3,10 @@ torchvision
 numpy
 pandas
 pillow
-opencv-python-headless
+opencv-python
 pyyaml
 matplotlib
 pytest
 jiwer
+tensorboard
+rapidocr_onnxruntime==1.4.4
