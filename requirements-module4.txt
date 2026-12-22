@@ -1,0 +1,8 @@
+torch
+opencv-python-headless
+numpy
+pillow
+pytest
+tensorboard
+rapidocr_onnxruntime==1.4.4
+pandas
